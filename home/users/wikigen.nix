@@ -40,4 +40,23 @@
       };
     };
   };
+
+  # Tmux configuration
+  programs.tmux = {
+    enable = true;
+    terminal = "screen-256color";
+    historyLimit = 10000;
+    mouse = true;
+    extraConfig = ''
+      # Enable true color support
+      set -ga terminal-overrides ",xterm-256color:Tc"
+
+      # Start window numbering at 1
+      set -g base-index 1
+      setw -g pane-base-index 1
+
+      # Renumber windows sequentially after closing any of them
+      set -g renumber-windows on
+    '';
+  };
 }

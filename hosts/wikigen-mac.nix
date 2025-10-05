@@ -29,4 +29,10 @@
 
   # Enable x86_64 Linux builder
   services.linux-builder.enableX86_64 = true;
+
+  # Enable Touch ID for sudo authentication (with tmux support)
+  security.pam.services.sudo_local = {
+    touchIdAuth = true;
+    reattach = true;
+  };
 }
