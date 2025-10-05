@@ -85,10 +85,10 @@ full-rebuild:
 # Check builder status (both aarch64 and x86_64)
 check-builder:
     @echo "=== Checking aarch64 builder (port 31022) ==="
-    ssh -p 31022 -i /etc/nix/builder_ed25519 builder@localhost echo "✓ aarch64 builder is running"
+    ssh -p 31022 -i ~/.nix-linux-builder/builder_ed25519 builder@localhost echo "✓ aarch64 builder is running"
     @echo ""
     @echo "=== Checking x86_64 builder (port 31023) ==="
-    ssh -p 31023 -i /etc/nix/builder_ed25519 builder@localhost echo "✓ x86_64 builder is running"
+    ssh -p 31023 -i ~/.nix-linux-builder/builder_ed25519 builder@localhost echo "✓ x86_64 builder is running"
 
 # View builder logs (aarch64 by default)
 logs-builder arch="aarch64":
