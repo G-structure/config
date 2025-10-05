@@ -54,7 +54,7 @@
       HostName localhost
       Port 31023
       User builder
-      IdentityFile /etc/nix/builder_ed25519_x86
+      IdentityFile /etc/nix/builder_ed25519
       StrictHostKeyChecking no
       UserKnownHostsFile /dev/null
 

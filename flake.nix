@@ -110,31 +110,47 @@
           } // (if system == "aarch64-darwin" then {
             # ARM64 Linux builder for cross-compilation on Apple Silicon
             # This builds natively (aarch64-darwin -> aarch64-linux) so it's fast
-            linux-builder-aarch64 = pkgs.darwin.linux-builder.override {
-              modules = [
-                {
-                  # Native ARM64 builder - no emulation needed
-                  virtualisation.darwin-builder.diskSize = pkgs.lib.mkForce (40 * 1024);
-                  virtualisation.darwin-builder.memorySize = pkgs.lib.mkForce (8 * 1024);
-                  virtualisation.cores = 6;
-                }
-              ];
-            };
+            linux-builder-aarch64 =
+              let
+                baseBuilder = pkgs.darwin.linux-builder.override {
+                  modules = [
+                    {
+                      # Native ARM64 builder - no emulation needed
+                      virtualisation.darwin-builder.diskSize = pkgs.lib.mkForce (40 * 1024);
+                      virtualisation.darwin-builder.memorySize = pkgs.lib.mkForce (8 * 1024);
+                      virtualisation.cores = 6;
+                      virtualisation.darwin-builder.hostPort = 31022;
+                    }
+                  ];
+                };
+              in pkgs.writeShellScriptBin "create-builder" ''
+                # Use pre-deployed SSH keys from ~/.nix-linux-builder
+                export KEYS=$HOME/.nix-linux-builder
+                exec ${baseBuilder}/bin/create-builder
+              '';
 
             # x86_64 Linux builder with QEMU emulation
             # This is slower due to emulation, build separately after aarch64 builder is running
-            linux-builder-x86_64 = pkgs.darwin.linux-builder.override {
-              modules = [
-                {
-                  # Enable x86_64 emulation via QEMU binfmt
-                  boot.binfmt.emulatedSystems = [ "x86_64-linux" ];
+            linux-builder-x86_64 =
+              let
+                baseBuilder = pkgs.darwin.linux-builder.override {
+                  modules = [
+                    {
+                      # Enable x86_64 emulation via QEMU binfmt
+                      boot.binfmt.emulatedSystems = [ "x86_64-linux" ];
 
-                  virtualisation.darwin-builder.diskSize = pkgs.lib.mkForce (40 * 1024);
-                  virtualisation.darwin-builder.memorySize = pkgs.lib.mkForce (8 * 1024);
-                  virtualisation.cores = 6;
-                }
-              ];
-            };
+                      virtualisation.darwin-builder.diskSize = pkgs.lib.mkForce (40 * 1024);
+                      virtualisation.darwin-builder.memorySize = pkgs.lib.mkForce (8 * 1024);
+                      virtualisation.cores = 6;
+                      virtualisation.darwin-builder.hostPort = 31023;
+                    }
+                  ];
+                };
+              in pkgs.writeShellScriptBin "create-builder" ''
+                # Use pre-deployed SSH keys from ~/.nix-linux-builder
+                export KEYS=$HOME/.nix-linux-builder
+                exec ${baseBuilder}/bin/create-builder
+              '';
           } else {});
 
           # Development shells

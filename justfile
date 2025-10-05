@@ -21,7 +21,6 @@ bootstrap:
     sudo darwin-rebuild switch --flake .#wikigen-mac
     @echo ""
     @echo "✅ Bootstrap complete!"
-    sudo chmod 640 /etc/nix/builder_ed25519 && ls -la  /etc/nix/builder_ed25519
     sudo nix run --impure --option builders "" .#linux-builder-aarch64
 
 
@@ -42,9 +41,10 @@ update:
 restart-daemon:
     sudo launchctl kickstart -k system/systems.determinate.nix-daemon
 
-# Restart linux builder service
+# Restart linux builder services (both aarch64 and x86_64)
 restart-builder:
     launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-aarch64
+    launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-x86_64
 
 # Restart ledger GPG agent
 restart-ledger-gpg:
@@ -65,6 +65,7 @@ restart-colima:
 # Restart all user services
 restart-user-services:
     -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-aarch64
+    -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-x86_64
     -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-gpg-agent
     -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-ssh-agent
     -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.gpg-agent
@@ -75,18 +76,23 @@ full-rebuild:
     sudo darwin-rebuild switch --flake .#wikigen-mac
     sudo launchctl kickstart -k system/systems.determinate.nix-daemon
     -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-aarch64
+    -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-x86_64
     -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-gpg-agent
     -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-ssh-agent
     -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.gpg-agent
     -launchctl kickstart -k gui/$(id -u)/org.nixos.colima
 
-# Check builder status
+# Check builder status (both aarch64 and x86_64)
 check-builder:
-    ssh -p 31022 -i /etc/nix/builder_ed25519 builder@localhost echo "Builder is running"
+    @echo "=== Checking aarch64 builder (port 31022) ==="
+    ssh -p 31022 -i /etc/nix/builder_ed25519 builder@localhost echo "✓ aarch64 builder is running"
+    @echo ""
+    @echo "=== Checking x86_64 builder (port 31023) ==="
+    ssh -p 31023 -i /etc/nix/builder_ed25519 builder@localhost echo "✓ x86_64 builder is running"
 
-# View builder logs
-logs-builder:
-    tail -f ~/Library/Logs/nix-linux-builder/stderr-aarch64.log
+# View builder logs (aarch64 by default)
+logs-builder arch="aarch64":
+    tail -f ~/Library/Logs/nix-linux-builder/stderr-{{arch}}.log
 
 # Check flake validity
 check:
@@ -104,3 +110,7 @@ list-services:
     @echo ""
     @echo "=== Service Files ==="
     @ls -1 ~/Library/LaunchAgents/ | grep -E "(nix|ledger|gpg|colima)" || echo "No plist files found"
+    @echo ""
+    @echo "=== Linux Builders ==="
+    @echo "aarch64 builder (port 31022): $(launchctl list | grep -q nix-linux-builder-aarch64 && echo 'running' || echo 'stopped')"
+    @echo "x86_64 builder (port 31023):  $(launchctl list | grep -q nix-linux-builder-x86_64 && echo 'running' || echo 'stopped')"

@@ -26,4 +26,7 @@
     runtime = "docker";
     autoStart = true;
   };
+
+  # Enable x86_64 Linux builder
+  services.linux-builder.enableX86_64 = true;
 }

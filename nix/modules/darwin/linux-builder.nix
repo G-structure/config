@@ -41,6 +41,7 @@ in
       # The user's Ledger GPG agent must be running for this to work
       # Use SOPS_GPG_EXEC to force SOPS to use GPG binary instead of reading keyring directly
       # Add trailing newline since SOPS YAML literal blocks (|-) strip final newlines
+      # Deploy to /etc/nix for nix-daemon (root)
       { sudo -u ${userName} sh -c '
         export GNUPGHOME="${userHome}/.gnupg-ledger"
         export SOPS_GPG_EXEC="${pkgs.gnupg}/bin/gpg"
@@ -57,14 +58,40 @@ in
       chmod 644 /etc/nix/builder_ed25519.pub.tmp
       mv /etc/nix/builder_ed25519.pub.tmp /etc/nix/builder_ed25519.pub
 
+      # Also deploy to user directory for builder VMs (owned by user)
+      mkdir -p ${userHome}/.nix-linux-builder
+      chown ${userName} ${userHome}/.nix-linux-builder
+      chmod 700 ${userHome}/.nix-linux-builder
+
+      { sudo -u ${userName} sh -c '
+        export GNUPGHOME="${userHome}/.gnupg-ledger"
+        export SOPS_GPG_EXEC="${pkgs.gnupg}/bin/gpg"
+        ${pkgs.sops}/bin/sops -d --extract "[\"builder/ssh_key_private\"]" ${../../secrets/secrets.yaml}
+      '; echo; } | tee ${userHome}/.nix-linux-builder/builder_ed25519.tmp > /dev/null
+      chown ${userName} ${userHome}/.nix-linux-builder/builder_ed25519.tmp
+      chmod 600 ${userHome}/.nix-linux-builder/builder_ed25519.tmp
+      mv ${userHome}/.nix-linux-builder/builder_ed25519.tmp ${userHome}/.nix-linux-builder/builder_ed25519
+
+      { sudo -u ${userName} sh -c '
+        export GNUPGHOME="${userHome}/.gnupg-ledger"
+        export SOPS_GPG_EXEC="${pkgs.gnupg}/bin/gpg"
+        ${pkgs.sops}/bin/sops -d --extract "[\"builder/ssh_key_public\"]" ${../../secrets/secrets.yaml}
+      '; echo; } | tee ${userHome}/.nix-linux-builder/builder_ed25519.pub.tmp > /dev/null
+      chown ${userName} ${userHome}/.nix-linux-builder/builder_ed25519.pub.tmp
+      chmod 644 ${userHome}/.nix-linux-builder/builder_ed25519.pub.tmp
+      mv ${userHome}/.nix-linux-builder/builder_ed25519.pub.tmp ${userHome}/.nix-linux-builder/builder_ed25519.pub
+
       echo >&2 "Builder SSH keys deployed successfully"
     '';
 
     # Configure Nix to use remote builders via nix.custom.conf
     environment.etc."nix/nix.custom.conf".text = lib.mkAfter ''
       # ARM64 Linux builder (native on Apple Silicon)
-      builders = ssh-ng://builder@linux-builder-aarch64 aarch64-linux - 4 1 kvm,big-parallel,nixos-test
+      builders = ssh-ng://builder@linux-builder-aarch64 aarch64-linux - 4 1 kvm,big-parallel,nixos-test${
+        lib.optionalString cfg.enableX86_64 " ; ssh-ng://builder@linux-builder-x86_64 x86_64-linux - 4 1 kvm,big-parallel,nixos-test"
+      }
       builders-use-substitutes = true
+      trusted-users = root @admin ${userName}
     '';
 
     # Launchd service to run the aarch64 Linux builder VM
@@ -82,6 +109,30 @@ in
         RunAtLoad = true;
         StandardErrorPath = "${userHome}/Library/Logs/nix-linux-builder/stderr-aarch64.log";
         StandardOutPath = "${userHome}/Library/Logs/nix-linux-builder/stdout-aarch64.log";
+        ProcessType = "Background";
+        ThrottleInterval = 10;
+        WorkingDirectory = configPath;
+        EnvironmentVariables = {
+          PATH = "/nix/var/nix/profiles/default/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+        };
+      };
+    };
+
+    # Launchd service to run the x86_64 Linux builder VM (if enabled)
+    launchd.user.agents.nix-linux-builder-x86_64 = lib.mkIf cfg.enableX86_64 {
+      serviceConfig = {
+        ProgramArguments = [
+          "/bin/sh"
+          "-c"
+          ''
+            cd ${configPath} && \
+            exec ${pkgs.nix}/bin/nix run --impure --option builders "" ${configPath}#linux-builder-x86_64
+          ''
+        ];
+        KeepAlive = true;
+        RunAtLoad = true;
+        StandardErrorPath = "${userHome}/Library/Logs/nix-linux-builder/stderr-x86_64.log";
+        StandardOutPath = "${userHome}/Library/Logs/nix-linux-builder/stdout-x86_64.log";
         ProcessType = "Background";
         ThrottleInterval = 10;
         WorkingDirectory = configPath;
