@@ -1,60 +1,800 @@
-/* Custom styling for WikiGen's Config documentation */
+/* Custom Glassmorphic GruvBox Theme for WikiGen's Config Documentation */
 
-/* Force dark mode as default */
+/* ============================================================================
+   GruvBox Dark Soft Color Palette (Default Dark Mode)
+   ============================================================================ */
 :root {
+  /* GruvBox Dark Soft - Background Colors */
+  --gruvbox-bg0-soft: #32302f;
+  --gruvbox-bg1: #3c3836;
+  --gruvbox-bg2: #504945;
+  --gruvbox-bg3: #665c54;
+  --gruvbox-bg4: #7c6f64;
+
+  /* GruvBox Dark Soft - Foreground Colors */
+  --gruvbox-fg0: #fbf1c7;
+  --gruvbox-fg1: #ebdbb2;
+  --gruvbox-fg2: #d5c4a1;
+  --gruvbox-fg3: #bdae93;
+  --gruvbox-fg4: #a89984;
+
+  /* GruvBox Dark Soft - Accent Colors (Bright) */
+  --gruvbox-red: #fb4934;
+  --gruvbox-green: #b8bb26;
+  --gruvbox-yellow: #fabd2f;
+  --gruvbox-blue: #83a598;
+  --gruvbox-purple: #d3869b;
+  --gruvbox-aqua: #8ec07c;
+  --gruvbox-orange: #fe8019;
+
+  /* GruvBox Dark Soft - Accent Colors (Neutral) */
+  --gruvbox-red-dim: #cc241d;
+  --gruvbox-green-dim: #98971a;
+  --gruvbox-yellow-dim: #d79921;
+  --gruvbox-blue-dim: #458588;
+  --gruvbox-purple-dim: #b16286;
+  --gruvbox-aqua-dim: #689d6a;
+  --gruvbox-orange-dim: #d65d0e;
+
+  /* GruvBox Dark Soft - Gray */
+  --gruvbox-gray: #928374;
+
+  /* Starlight Color Mappings - Dark Mode */
+  --sl-color-accent-low: #665c54;
+  --sl-color-accent: #83a598;
+  --sl-color-accent-high: #a3c5d4;
+  --sl-color-white: #fbf1c7;
+  --sl-color-gray-1: #32302f;
+  --sl-color-gray-2: #3c3836;
+  --sl-color-gray-3: #504945;
+  --sl-color-gray-4: #665c54;
+  --sl-color-gray-5: #7c6f64;
+  --sl-color-gray-6: #a89984;
+  --sl-color-black: #1d2021;
+
+  /* Glassmorphic Design Variables */
+  --glass-bg: rgba(60, 56, 54, 0.25);
+  --glass-bg-hover: rgba(60, 56, 54, 0.35);
+  --glass-border: rgba(235, 219, 178, 0.15);
+  --glass-shadow: rgba(0, 0, 0, 0.3);
+  --glass-blur: 12px;
+
+  /* Override Starlight's component backgrounds */
+  --sl-color-bg-sidebar: rgba(60, 56, 54, 0.25);
+  --sl-color-bg-nav: rgba(60, 56, 54, 0.25);
+
   color-scheme: dark;
 }
 
-:root {
-  --sl-color-accent-low: #1e3a5f;
-  --sl-color-accent: #4299e1;
-  --sl-color-accent-high: #90cdf4;
-  --sl-color-gray-1: #1a202c;
-  --sl-color-gray-2: #2d3748;
-  --sl-color-gray-3: #4a5568;
-  --sl-color-gray-4: #718096;
-  --sl-color-gray-5: #a0aec0;
-  --sl-color-gray-6: #cbd5e0;
-  --sl-color-white: #ffffff;
-  --sl-color-black: #1a202c;
-}
-
-/* Light mode adjustments (if user toggles to light) */
+/* ============================================================================
+   GruvBox Light Soft Color Palette (Light Mode)
+   ============================================================================ */
 :root[data-theme='light'] {
-  --sl-color-accent-low: #1a365d;
-  --sl-color-accent: #3182ce;
-  --sl-color-accent-high: #63b3ed;
-  --sl-color-gray-1: #f7fafc;
-  --sl-color-gray-2: #edf2f7;
-  --sl-color-gray-3: #e2e8f0;
-  --sl-color-gray-4: #cbd5e0;
-  --sl-color-gray-5: #a0aec0;
-  --sl-color-gray-6: #718096;
+  /* GruvBox Light Soft - Background Colors */
+  --gruvbox-bg0-soft: #f2e5bc;
+  --gruvbox-bg1: #ebdbb2;
+  --gruvbox-bg2: #d5c4a1;
+  --gruvbox-bg3: #bdae93;
+  --gruvbox-bg4: #a89984;
+
+  /* GruvBox Light Soft - Foreground Colors */
+  --gruvbox-fg0: #282828;
+  --gruvbox-fg1: #3c3836;
+  --gruvbox-fg2: #504945;
+  --gruvbox-fg3: #665c54;
+  --gruvbox-fg4: #7c6f64;
+
+  /* GruvBox Light Soft - Accent Colors (Neutral) */
+  --gruvbox-red: #cc241d;
+  --gruvbox-green: #98971a;
+  --gruvbox-yellow: #d79921;
+  --gruvbox-blue: #458588;
+  --gruvbox-purple: #b16286;
+  --gruvbox-aqua: #689d6a;
+  --gruvbox-orange: #d65d0e;
+
+  /* GruvBox Light Soft - Accent Colors (Faded) */
+  --gruvbox-red-dim: #9d0006;
+  --gruvbox-green-dim: #79740e;
+  --gruvbox-yellow-dim: #b57614;
+  --gruvbox-blue-dim: #076678;
+  --gruvbox-purple-dim: #8f3f71;
+  --gruvbox-aqua-dim: #427b58;
+  --gruvbox-orange-dim: #af3a03;
+
+  /* GruvBox Light Soft - Gray */
+  --gruvbox-gray: #7c6f64;
+
+  /* Starlight Color Mappings - Light Mode */
+  --sl-color-accent-low: #ebdbb2;
+  --sl-color-accent: #458588;
+  --sl-color-accent-high: #076678;
+  --sl-color-white: #282828;
+  --sl-color-gray-1: #f2e5bc;
+  --sl-color-gray-2: #ebdbb2;
+  --sl-color-gray-3: #d5c4a1;
+  --sl-color-gray-4: #bdae93;
+  --sl-color-gray-5: #a89984;
+  --sl-color-gray-6: #7c6f64;
+  --sl-color-black: #f9f5d7;
+
+  /* Glassmorphic Design Variables - Light Mode */
+  --glass-bg: rgba(235, 219, 178, 0.15);
+  --glass-bg-hover: rgba(235, 219, 178, 0.25);
+  --glass-border: rgba(60, 56, 54, 0.15);
+  --glass-shadow: rgba(0, 0, 0, 0.1);
+  --glass-blur: 12px;
+
+  /* Override Starlight's component backgrounds */
+  --sl-color-bg-sidebar: rgba(235, 219, 178, 0.15);
+  --sl-color-bg-nav: rgba(235, 219, 178, 0.15);
+
+  color-scheme: light;
 }
 
-/* Code block styling */
+/* ============================================================================
+   Glassmorphic Base Styling
+   ============================================================================ */
+
+/* Body and background */
+body {
+  background: var(--sl-color-gray-1);
+  background-image:
+    radial-gradient(circle at 20% 50%, var(--gruvbox-blue-dim) 0%, transparent 50%),
+    radial-gradient(circle at 80% 80%, var(--gruvbox-purple-dim) 0%, transparent 50%),
+    radial-gradient(circle at 40% 20%, var(--gruvbox-aqua-dim) 0%, transparent 50%);
+  background-size: 200% 200%;
+  background-attachment: fixed;
+}
+
+/* Ensure proper contrast for accessibility */
+:root {
+  --sl-color-text: var(--gruvbox-fg1);
+  --sl-color-text-accent: var(--gruvbox-blue);
+}
+
+:root[data-theme='light'] {
+  --sl-color-text: var(--gruvbox-fg1);
+  --sl-color-text-accent: var(--gruvbox-blue);
+}
+
+/* ============================================================================
+   Header / Navigation - Glassmorphic
+   ============================================================================ */
+header.header {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border-bottom: 1px solid var(--glass-border);
+  box-shadow: 0 4px 12px var(--glass-shadow);
+  transition: all 0.3s ease;
+}
+
+header.header::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(135deg, var(--glass-bg) 0%, transparent 100%);
+  opacity: 0.5;
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Site title styling */
+.site-title {
+  font-weight: 700;
+  color: var(--gruvbox-fg0);
+  transition: color 0.2s ease;
+}
+
+.site-title:hover {
+  color: var(--gruvbox-blue);
+}
+
+/* ============================================================================
+   Sidebar - Glassmorphic
+   ============================================================================ */
+.sidebar-pane {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  box-shadow: 4px 0 12px var(--glass-shadow);
+  border-right: none !important;
+}
+
+/* Mobile sidebar - full overlay */
+@media (max-width: 49.99rem) {
+  .sidebar-pane {
+    background: var(--gruvbox-bg1) !important;
+  }
+}
+
+.sidebar-content {
+  background: transparent;
+}
+
+/* Sidebar navigation items */
+.sidebar a {
+  color: var(--gruvbox-fg2);
+  transition: all 0.2s ease;
+  border-radius: 6px;
+  margin: 2px 0;
+  padding: 0.5rem;
+  display: block;
+}
+
+.sidebar a:hover,
+.sidebar a:focus {
+  background: var(--glass-bg-hover);
+  color: var(--gruvbox-fg0);
+  border-bottom-color: transparent;
+  transform: translateX(4px);
+}
+
+.sidebar a[aria-current='page'] {
+  background: var(--glass-bg-hover);
+  color: var(--gruvbox-blue);
+  font-weight: 600;
+  border-left: 3px solid var(--gruvbox-blue);
+}
+
+/* ============================================================================
+   Main Content Area - Glassmorphic Panels
+   ============================================================================ */
+.main-frame,
+main.main {
+  background: transparent;
+}
+
+article {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  padding: 2rem;
+  box-shadow: 0 8px 32px var(--glass-shadow);
+  transition: all 0.3s ease;
+}
+
+.content-panel {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  padding: 1.5rem;
+  margin: 2rem 0;
+  box-shadow: 0 4px 16px var(--glass-shadow);
+}
+
+/* Add spacing between sections */
+article > section,
+article > div {
+  margin-bottom: 2rem;
+}
+
+article > section:last-child,
+article > div:last-child {
+  margin-bottom: 0;
+}
+
+/* Add spacing for headings */
+article h1,
+article h2,
+article h3,
+article h4 {
+  margin-top: 2.5rem;
+  margin-bottom: 1rem;
+}
+
+article h1:first-child,
+article h2:first-child {
+  margin-top: 0;
+}
+
+/* Improve spacing for lists and paragraphs */
+article p,
+article ul,
+article ol {
+  margin-bottom: 1.25rem;
+}
+
+article ul ul,
+article ol ol,
+article ul ol,
+article ol ul {
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+/* Hide the auto-generated page title to avoid duplication with frontmatter title */
+.content-panel > h1:first-child,
+article > .sl-markdown-content > h1:first-of-type {
+  display: none;
+}
+
+/* ============================================================================
+   Cards - Glassmorphic
+   ============================================================================ */
+.card,
+.sl-card {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  padding: 1.5rem;
+  margin: 1.5rem 0;
+  transition: all 0.3s ease;
+  box-shadow: 0 4px 16px var(--glass-shadow);
+}
+
+.card:hover,
+.sl-card:hover {
+  background: var(--glass-bg-hover);
+  transform: translateY(-4px);
+  box-shadow: 0 8px 24px var(--glass-shadow);
+  border-color: var(--gruvbox-blue);
+}
+
+/* Card grids */
+.card-grid {
+  gap: 1.5rem;
+  margin: 2rem 0;
+}
+
+/* Link cards */
+.link-card {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  margin: 1rem 0;
+  transition: all 0.3s ease;
+}
+
+.link-card:hover {
+  background: var(--glass-bg-hover);
+  border-color: var(--gruvbox-aqua);
+  transform: translateY(-2px);
+}
+
+/* ============================================================================
+   Code Blocks - Enhanced Glassmorphic
+   ============================================================================ */
+pre,
+code {
+  background: var(--gruvbox-bg1) !important;
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+}
+
 pre {
-  border-radius: 0.5rem;
-  padding: 1rem;
+  padding: 1.25rem !important;
+  margin: 1rem 0;
+  box-shadow: 0 4px 16px var(--glass-shadow);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  overflow-x: auto;
+  position: relative;
 }
 
-/* Improve link visibility */
+pre::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--gruvbox-blue), var(--gruvbox-aqua), var(--gruvbox-purple));
+  opacity: 0.5;
+}
+
+code {
+  padding: 0.2rem 0.4rem;
+  font-family: 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+  font-size: 0.9em;
+}
+
+/* Inline code */
+:not(pre) > code {
+  background: var(--glass-bg) !important;
+  color: var(--gruvbox-orange);
+  border: 1px solid var(--glass-border);
+  border-radius: 4px;
+  padding: 0.15em 0.4em;
+}
+
+/* ============================================================================
+   Search - Glassmorphic
+   ============================================================================ */
+.search,
+[data-search-dialog] {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  box-shadow: 0 8px 32px var(--glass-shadow);
+}
+
+site-search button,
+.search-input {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  color: var(--gruvbox-fg1);
+  transition: all 0.2s ease;
+}
+
+site-search button:hover,
+site-search button:focus,
+.search-input:hover,
+.search-input:focus {
+  background: var(--glass-bg-hover);
+  border-color: var(--gruvbox-blue);
+  box-shadow: 0 4px 16px var(--glass-shadow);
+}
+
+/* ============================================================================
+   Links - Enhanced with GruvBox Colors
+   ============================================================================ */
 a {
+  color: var(--gruvbox-blue);
   text-decoration: none;
   border-bottom: 1px solid transparent;
-  transition: border-color 0.2s;
+  transition: all 0.2s ease;
 }
 
-a:hover {
-  border-bottom-color: var(--sl-color-accent);
+a:hover,
+a:focus {
+  color: var(--gruvbox-aqua);
+  border-bottom-color: var(--gruvbox-aqua);
 }
 
-/* Card styling improvements */
-.card {
-  transition: transform 0.2s, box-shadow 0.2s;
+/* ============================================================================
+   Buttons - Glassmorphic
+   ============================================================================ */
+button,
+.button {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  color: var(--gruvbox-fg1);
+  padding: 0.5rem 1rem;
+  transition: all 0.2s ease;
+  cursor: pointer;
+  font-weight: 500;
 }
 
-.card:hover {
+button:hover,
+button:focus,
+.button:hover,
+.button:focus {
+  background: var(--glass-bg-hover);
+  border-color: var(--gruvbox-blue);
+  color: var(--gruvbox-fg0);
   transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 4px 12px var(--glass-shadow);
+}
+
+/* ============================================================================
+   Table of Contents - Glassmorphic
+   ============================================================================ */
+.right-sidebar,
+aside.right-sidebar {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border-left: none;
+  box-shadow: -4px 0 12px var(--glass-shadow);
+}
+
+.right-sidebar nav {
+  background: transparent;
+}
+
+.right-sidebar a {
+  color: var(--gruvbox-fg3);
+  transition: all 0.2s ease;
+  padding: 0.4rem 0.75rem;
+  margin: 0.25rem 0;
+  display: block;
+  border-radius: 4px;
+}
+
+.right-sidebar a:hover,
+.right-sidebar a:focus {
+  color: var(--gruvbox-fg1);
+  background: var(--glass-bg-hover);
+  border-bottom-color: transparent;
+}
+
+.right-sidebar a[aria-current='true'] {
+  color: var(--gruvbox-blue);
+  font-weight: 600;
+}
+
+/* ============================================================================
+   Badges and Tags - GruvBox Themed
+   ============================================================================ */
+.badge,
+.tag {
+  background: var(--glass-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--glass-border);
+  border-radius: 6px;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--gruvbox-fg1);
+  transition: all 0.2s ease;
+}
+
+.badge:hover,
+.tag:hover {
+  background: var(--glass-bg-hover);
+  transform: scale(1.05);
+}
+
+/* Badge variants */
+.badge[data-variant='note'],
+.badge.note {
+  border-color: var(--gruvbox-blue);
+  color: var(--gruvbox-blue);
+}
+
+.badge[data-variant='tip'],
+.badge.tip {
+  border-color: var(--gruvbox-green);
+  color: var(--gruvbox-green);
+}
+
+.badge[data-variant='caution'],
+.badge.caution {
+  border-color: var(--gruvbox-yellow);
+  color: var(--gruvbox-yellow);
+}
+
+.badge[data-variant='danger'],
+.badge.danger {
+  border-color: var(--gruvbox-red);
+  color: var(--gruvbox-red);
+}
+
+/* ============================================================================
+   Asides / Callouts - Glassmorphic
+   ============================================================================ */
+aside,
+.aside,
+.starlight-aside {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border-left: 4px solid var(--gruvbox-blue);
+  border-radius: 0 8px 8px 0;
+  padding: 1rem 1.5rem;
+  margin: 1.5rem 0;
+  box-shadow: 0 4px 16px var(--glass-shadow);
+}
+
+aside[data-type='note'],
+.aside.note {
+  border-left-color: var(--gruvbox-blue);
+}
+
+aside[data-type='tip'],
+.aside.tip {
+  border-left-color: var(--gruvbox-green);
+}
+
+aside[data-type='caution'],
+.aside.caution {
+  border-left-color: var(--gruvbox-yellow);
+}
+
+aside[data-type='danger'],
+.aside.danger {
+  border-left-color: var(--gruvbox-red);
+}
+
+/* ============================================================================
+   Footer - Glassmorphic
+   ============================================================================ */
+footer {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border-top: 1px solid var(--glass-border);
+  box-shadow: 0 -4px 12px var(--glass-shadow);
+  margin-top: 3rem;
+  padding: 2rem;
+}
+
+/* ============================================================================
+   Mobile Menu - Glassmorphic
+   ============================================================================ */
+.mobile-menu,
+[data-mobile-menu] {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 8px 32px var(--glass-shadow);
+}
+
+.mobile-preferences,
+[data-mobile-preferences] {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border-top: 1px solid var(--glass-border);
+}
+
+/* ============================================================================
+   Theme Toggle - Enhanced
+   ============================================================================ */
+.theme-toggle,
+starlight-theme-select button {
+  background: var(--glass-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  transition: all 0.2s ease;
+}
+
+.theme-toggle:hover,
+starlight-theme-select button:hover {
+  background: var(--glass-bg-hover);
+  border-color: var(--gruvbox-yellow);
+  transform: scale(1.1);
+}
+
+/* ============================================================================
+   Pagination - Clean, Simplified Design
+   ============================================================================ */
+.pagination,
+.pagination-links {
+  background: transparent;
+  backdrop-filter: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  margin: 3rem 0 2rem 0;
+  box-shadow: none;
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.pagination a,
+.pagination-links a {
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  padding: 1rem 1.5rem;
+  transition: all 0.3s ease;
+  text-decoration: none;
+  color: var(--gruvbox-fg1);
+  flex: 1;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  box-shadow: 0 2px 8px var(--glass-shadow);
+}
+
+.pagination a:hover,
+.pagination-links a:hover {
+  background: var(--glass-bg-hover);
+  border-color: var(--gruvbox-aqua);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 16px var(--glass-shadow);
+  color: var(--gruvbox-fg0);
+}
+
+/* ============================================================================
+   Scrollbar - GruvBox Themed
+   ============================================================================ */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--gruvbox-bg1);
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--gruvbox-bg3);
+  border-radius: 10px;
+  border: 2px solid var(--gruvbox-bg1);
+  transition: background 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--gruvbox-blue);
+}
+
+/* Firefox scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--gruvbox-bg3) var(--gruvbox-bg1);
+}
+
+/* ============================================================================
+   Accessibility - Ensure proper focus states
+   ============================================================================ */
+*:focus-visible {
+  outline: 2px solid var(--gruvbox-blue);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ============================================================================
+   Performance Optimization - Reduce motion for users who prefer it
+   ============================================================================ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ============================================================================
+   Mobile Responsiveness
+   ============================================================================ */
+@media (max-width: 768px) {
+  :root {
+    --glass-blur: 8px;
+  }
+
+  article,
+  .content-panel {
+    padding: 1.25rem;
+  }
+
+  .card,
+  .sl-card {
+    padding: 1rem;
+  }
+}
+
+/* ============================================================================
+   Print Styles - Disable glassmorphic effects for printing
+   ============================================================================ */
+@media print {
+  body {
+    background: white !important;
+    background-image: none !important;
+  }
+
+  *,
+  header,
+  .sidebar,
+  article,
+  .card {
+    background: white !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    border: 1px solid #ccc !important;
+  }
 }

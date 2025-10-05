@@ -15,8 +15,23 @@ curl -fsSL https://install.determinate.systems/nix | sh -s -- install --determin
 ```bash
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 ```
+Activate Rosetta
+```
+sudo softwareupdate --install-rosetta
+```
 
-3. **First-time activation**
+3. **Set up SOPS secrets** (uses Ledger GPG key)
+```bash
+# Add to ~/.zshrc
+export GNUPGHOME=~/.gnupg-ledger
+
+# Create and encrypt secrets (Ledger must be connected)
+cp nix/secrets/secrets.yaml.example nix/secrets/secrets.yaml
+sops -e -i nix/secrets/secrets.yaml  # First time: initialize encryption
+# Confirm on Ledger within 10 seconds when prompted
+```
+
+4. **First-time activation**
 ```bash
 mv ~/.zshrc ~/.zshrc.backup  # Backup existing config
 sudo nix run nix-darwin -- switch --flake .#wikigen-mac
@@ -78,6 +93,33 @@ nix flake show
     └── users/
         └── wikigen.nix       # User-specific config
 ```
+
+### Linux Builder (macOS only)
+
+The configuration includes an **aarch64-linux builder VM** that runs automatically via launchd. This enables:
+- Building Linux packages on macOS
+- Cross-compilation to ARM64 Linux (native, fast)
+- Building cloud images (EC2 AMI, GCE images)
+
+**Setup**:
+1. Encrypt secrets with SOPS (see step 3 in Initial Setup)
+2. Run `darwin-rebuild switch --flake .#wikigen-mac`
+3. SSH keys are deployed from SOPS to `/etc/nix/builder_ed25519`
+4. The builder VM starts automatically and persists across reboots
+
+**Usage**:
+```bash
+# Build ARM Linux packages
+nix build .#packages.aarch64-linux.ec2-image-arm
+
+# Check builder status
+ssh -p 31022 -i /etc/nix/builder_ed25519 builder@localhost
+
+# View logs
+tail -f ~/Library/Logs/nix-linux-builder/stderr-aarch64.log
+```
+
+**Note**: An x86_64 builder with QEMU emulation is defined in the flake (`linux-builder-x86_64`) but not enabled by default due to performance overhead.
 
 ## Features
 

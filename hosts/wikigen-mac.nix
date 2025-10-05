@@ -15,4 +15,15 @@
     # AI CLI tools (Claude Code, MCP Inspector, etc.)
     self.packages.aarch64-darwin.ai-clis
   ];
+
+  # Enable Colima container runtime
+  services.colima = {
+    enable = true;
+    profile = "default";
+    cpu = 4;
+    memory = 8;
+    disk = 100;
+    runtime = "docker";
+    autoStart = true;
+  };
 }

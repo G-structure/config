@@ -3,8 +3,6 @@ title: WikiGen's Nix Configuration
 description: Modular multi-platform Nix configuration for macOS, NixOS, and cloud deployments
 ---
 
-# WikiGen's Nix Configuration
-
 A modern, modular Nix configuration supporting **macOS (nix-darwin)**, **NixOS**, and **cloud platforms** with hardware security integration.
 
 ## Features

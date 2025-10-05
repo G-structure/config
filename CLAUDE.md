@@ -8,6 +8,27 @@ This is a modular Nix configuration repository supporting macOS (nix-darwin), Li
 
 ## Essential Commands
 
+### Linux Builder (macOS)
+
+The config includes a declarative Linux builder VM for cross-compilation:
+
+```bash
+# Check builder status
+ssh -p 31022 -i /etc/nix/builder_ed25519 builder@localhost
+
+# View builder logs
+tail -f ~/Library/Logs/nix-linux-builder/stderr-aarch64.log
+
+# Rebuild to restart builder
+darwin-rebuild switch --flake .#wikigen-mac
+```
+
+**First-time setup**:
+1. Set environment: `export GNUPGHOME=~/.gnupg-ledger` (add to ~/.zshrc)
+2. Create secrets: `cp nix/secrets/secrets.yaml.example nix/secrets/secrets.yaml && sops -e -i nix/secrets/secrets.yaml`
+3. Run `darwin-rebuild switch --flake .#wikigen-mac`
+4. SSH keys are automatically deployed from SOPS to `/etc/nix/builder_ed25519`
+
 ### System Configuration
 
 ```bash
@@ -66,13 +87,29 @@ echo "test" | gpg --homedir ~/.gnupg-ledger --clearsign
 
 ### Secrets Management (SOPS)
 
+**Setup** (one-time):
 ```bash
-# Edit encrypted secrets (requires Ledger connected)
-GNUPGHOME=~/.gnupg-ledger sops nix/secrets/secrets.yaml
-
-# Encrypt new file with Ledger key
-GNUPGHOME=~/.gnupg-ledger sops -e secrets.yaml > secrets.enc.yaml
+# Add to ~/.zshrc or ~/.bashrc
+export GNUPGHOME=~/.gnupg-ledger
 ```
+
+**Usage**:
+```bash
+# Edit existing encrypted secrets
+sops nix/secrets/secrets.yaml
+
+# View encrypted secrets (decrypt to stdout)
+sops -d nix/secrets/secrets.yaml
+
+# Create new encrypted file (requires -e -i first time)
+cp nix/secrets/secrets.yaml.example nix/secrets/my-secret.yaml
+sops -e -i nix/secrets/my-secret.yaml  # Initialize encryption
+sops nix/secrets/my-secret.yaml        # Edit normally
+```
+
+**⚠️ Important**:
+- First encryption of a new file requires `-e -i` flags
+- Confirm on Ledger within 10 seconds or command times out
 
 ## Architecture
 
@@ -84,8 +121,9 @@ GNUPGHOME=~/.gnupg-ledger sops -e secrets.yaml > secrets.enc.yaml
   - `darwin-base.nix` - macOS base settings
   - `linux-base.nix` - NixOS base settings
   - `darwin/homebrew.nix` - Homebrew integration for GUI apps
+  - `darwin/linux-builder.nix` - Linux builder VM (aarch64/x86_64 cross-compilation)
   - `secrets/sops.nix` - SOPS secrets management with Ledger GPG
-  - `cloud/` - EC2/GCE modules (placeholder)
+  - `cloud/` - EC2/GCE modules
 - **`nix/profiles/`** - Composable feature profiles (developer, cloud-cli, hardware-security)
 - **`nix/overlays/`** - Package overlays for custom builds
   - `ledger-agent.nix` - Builds trezor-agent with Ledger support
@@ -123,6 +161,21 @@ This config has deep integration with Ledger hardware wallets:
 - GPG key: `D2A7EC63E350CC488197CB2ED369B07E00FB233E`
 - Git uses wrapper scripts to auto-start `ledger-gpg-agent` when signing commits
 - launchd services (macOS) auto-start Ledger agents on login
+
+### Linux Builder Architecture
+
+The `nix/modules/darwin/linux-builder.nix` module provides **fully declarative** Linux build capabilities on macOS:
+
+- **Flake packages**: `linux-builder-aarch64` (native ARM64) and `linux-builder-x86_64` (QEMU emulated)
+- **Launchd service**: Auto-starts the aarch64 builder VM on login via `launchd.user.agents`
+- **Nix configuration**: Writes builder config to `/etc/nix/nix.custom.conf` (included by Determinate Nix)
+- **SSH config**: Defines `linux-builder-aarch64` host in `/etc/ssh/ssh_config.d/100-linux-builder.conf`
+
+The aarch64 builder is **enabled by default** and runs on port 31022. The x86_64 builder is **defined but disabled** to avoid performance overhead (would run on port 31023 if enabled).
+
+**Key design principle**: Everything is declarative in Nix - no imperative scripts needed. The builder VM, launchd service, and Nix configuration are all managed through `darwin-rebuild switch`.
+
+**SSH keys**: Managed via SOPS and deployed from `nix/secrets/secrets.yaml`. The private key is automatically installed to `/etc/nix/builder_ed25519` with proper permissions (0600) during system activation.
 
 ### External Project Submodules
 

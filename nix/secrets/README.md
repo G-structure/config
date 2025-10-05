@@ -11,62 +11,117 @@ This directory contains encrypted secrets managed by [SOPS](https://github.com/g
 
 ## Quick Start
 
-### 1. Update flake inputs
+### 1. Set GNUPGHOME environment variable
+
+Add this to your shell configuration (`~/.zshrc` or `~/.bashrc`):
 
 ```bash
-nix flake update
-```
-
-### 2. Rebuild your system
-
-```bash
-darwin-rebuild switch --flake .#wikigen-mac
-```
-
-### 3. Verify SOPS can find your GPG key
-
-```bash
-# Set GPG home to Ledger keyring
 export GNUPGHOME=~/.gnupg-ledger
+```
 
-# Start ledger-gpg-agent if not running
-pgrep -f ledger-gpg-agent || ledger-gpg-agent --homedir ~/.gnupg-ledger --server --verbose &
+Then reload your shell or run `source ~/.zshrc`.
+
+**Why this is needed**: SOPS needs to find your Ledger GPG key in the correct keyring. The `ledger-gpg-agent` launchd service automatically handles agent startup.
+
+### 2. Verify setup
+
+```bash
+# Check that GNUPGHOME is set
+echo $GNUPGHOME
+# Should output: /Users/wikigen/.gnupg-ledger
 
 # List GPG keys
 gpg --list-keys
+# Should show your Ledger key: D2A7EC63E350CC488197CB2ED369B07E00FB233E
 ```
-
-You should see your Ledger GPG key listed.
 
 ## Usage
 
-### Creating a New Secret File
+### Automated Setup (Recommended)
+
+Use the provided scripts for easier management:
+
+#### Initialize SOPS from scratch
+
+```bash
+./scripts/init-sops.sh
+```
+
+This script will:
+- Check Ledger connection and GPG key
+- Copy the example secrets file
+- Initialize encryption automatically
+- Provide next steps
+
+#### Manage secrets programmatically
+
+```bash
+# Set a secret value
+./scripts/sops-secret.sh set aws.access_key AKIAIOSFODNN7EXAMPLE
+
+# Set secret from file
+./scripts/sops-secret.sh set-file builder.ssh_private ./builder_ed25519
+
+# Generate SSH key pair (stores both private and public keys)
+./scripts/sops-secret.sh generate-ssh builder.ssh_key ed25519
+
+# Get a secret value (decrypted)
+./scripts/sops-secret.sh get aws.access_key
+
+# Delete a secret
+./scripts/sops-secret.sh delete old.secret
+```
+
+**Example - Generate SSH keys for Linux builder:**
+```bash
+# Generate ed25519 key pair and store in SOPS
+./scripts/sops-secret.sh generate-ssh builder.ssh_key ed25519
+
+# Keys will be stored as:
+# - builder.ssh_key_private (private key)
+# - builder.ssh_key_public (public key)
+```
+
+**Requirements**: `yq` (YAML processor) - already included in the system packages.
+
+### Manual Usage
+
+#### Creating a New Secret File
 
 ```bash
 # Copy the example
 cp nix/secrets/secrets.yaml.example nix/secrets/secrets.yaml
 
-# Edit with SOPS (will encrypt automatically)
+# First time: Initialize encryption (creates SOPS metadata)
+sops -e -i nix/secrets/secrets.yaml
+# Confirm on Ledger when prompted (~10 seconds)
+
+# Now you can edit it normally
 sops nix/secrets/secrets.yaml
 ```
 
-**Important**: Your Ledger device will display a signing request. Press the button to confirm.
+**⚠️ CRITICAL**:
+- **First encryption** requires `-e -i` flags to initialize SOPS metadata
+- **After that**, just use `sops file.yaml` to edit
+- You have ~10 seconds to confirm on Ledger or it times out with "End of file" error
 
-### Editing Encrypted Secrets
+#### Editing Encrypted Secrets
 
 ```bash
-# SOPS will decrypt, open editor, then re-encrypt
+# SOPS will decrypt, open editor, then re-encrypt on save
 sops nix/secrets/secrets.yaml
 ```
 
-The file is decrypted in-memory only. When you save and exit, SOPS re-encrypts it.
+**Remember**: Confirm on your Ledger within 10 seconds when prompted.
 
-### Viewing Encrypted Secrets
+#### Viewing Encrypted Secrets
 
 ```bash
 # Decrypt and print to stdout
 sops -d nix/secrets/secrets.yaml
 ```
+
+**Remember**: Confirm on your Ledger when prompted.
 
 ### Rotating Keys
 
@@ -112,50 +167,53 @@ The secret will be decrypted at activation time and placed in `/run/secrets/`.
 
 ## Troubleshooting
 
-### "No GPG key found"
+### "End of file" or "Broken pipe" errors
 
-Ensure `GNUPGHOME` points to your Ledger keyring:
+**Cause**: You didn't confirm on the Ledger within ~10 seconds.
 
+**Solution**: Run the command again and confirm quickly on your Ledger when prompted.
+
+### "Failed to get the data key" or "could not decrypt"
+
+**Cause**: GNUPGHOME is not set or pointing to the wrong keyring.
+
+**Solution**:
 ```bash
+# Check GNUPGHOME
+echo $GNUPGHOME
+# Should be: /Users/wikigen/.gnupg-ledger
+
+# If not set, add to ~/.zshrc:
 export GNUPGHOME=~/.gnupg-ledger
-gpg --list-keys
-```
 
-### "End of file" or agent errors
-
-The `ledger-gpg-agent` might not be running:
-
-```bash
-# Check if running
-pgrep -f ledger-gpg-agent
-
-# Start if needed
-ledger-gpg-agent --homedir ~/.gnupg-ledger --server --verbose &
-
-# Wait 2 seconds for it to initialize
-sleep 2
-
-# Try SOPS again
-sops nix/secrets/secrets.yaml
+# Reload shell
+source ~/.zshrc
 ```
 
 ### Ledger not responding
 
-1. Ensure Ledger is connected and unlocked
+**Symptoms**: No prompt appears on Ledger, or device seems frozen.
+
+**Solution**:
+1. Ensure Ledger is connected via USB and unlocked
 2. Open the "SSH/GPG Agent" app on the Ledger device
-3. The screen should show "SSH/GPG Agent is ready"
-4. Try the operation again
+3. Screen should show "SSH/GPG Agent is ready"
+4. Check launchd service status: `launchctl list | grep ledger`
+5. Try the operation again
 
-### "Failed to get the data key"
+### Key fingerprint mismatch
 
-This means SOPS can't decrypt with your key. Check:
+**Cause**: The key in `.sops.yaml` doesn't match your Ledger key.
 
+**Solution**:
 ```bash
 # Verify the key fingerprint in .sops.yaml matches your key
 cat .sops.yaml
+# Should show: D2A7EC63E350CC488197CB2ED369B07E00FB233E
 
 # List your keys
-gpg --homedir ~/.gnupg-ledger --list-keys
+gpg --list-keys
+# Should show the same fingerprint
 
 # The fingerprints must match exactly
 ```

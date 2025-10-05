@@ -1,10 +1,16 @@
 # AWS EC2 base configuration
-# Placeholder for future EC2 deployments
+# Enhanced configuration for EC2 deployments
 { config, pkgs, lib, ... }:
 {
+  # EC2 image requirements are handled by nixos-generators format = "amazon"
+  # No need to import amazon-image.nix here
+
   # EC2-specific boot settings
-  boot.growPartition = true;
-  boot.kernelParams = [ "console=ttyS0" ];
+  boot = {
+    growPartition = true;
+    kernelParams = [ "console=ttyS0" ];
+    loader.timeout = lib.mkDefault 10;
+  };
 
   fileSystems."/" = {
     device = "/dev/disk/by-label/nixos";
@@ -12,19 +18,80 @@
     autoResize = true;
   };
 
-  # Cloud-init for EC2 metadata
-  services.cloud-init.enable = true;
+  # Networking configuration
+  networking = {
+    hostName = lib.mkDefault "ec2-nixos";
+    usePredictableInterfaceNames = false; # Use eth0, eth1, etc.
 
-  # AWS SSM Agent for remote management
-  # services.amazon-ssm-agent.enable = true;
+    # Use systemd-networkd for network management (cloud-friendly)
+    useNetworkd = true;
+    useDHCP = false; # Disable global DHCP, use per-interface config
 
-  # Predictable network interface names
-  networking.usePredictableInterfaceNames = false; # eth0
+    firewall = {
+      enable = lib.mkDefault true;
+      allowedTCPPorts = lib.mkDefault [ 22 ];
+      allowPing = true;
+    };
+  };
+
+  # Enable systemd-networkd for cloud networking
+  systemd.network.enable = true;
+
+  # Configure DHCP on eth0 (primary network interface)
+  systemd.network.networks."10-eth0" = {
+    matchConfig.Name = "eth0";
+    networkConfig.DHCP = "yes";
+  };
+
+  # Cloud services
+  services = {
+    # Cloud-init for EC2 metadata and initial setup
+    cloud-init = {
+      enable = true;
+      network.enable = true;
+    };
+
+    # AWS SSM Agent for Session Manager access
+    amazon-ssm-agent.enable = lib.mkDefault true;
+
+    # SSH configuration
+    openssh = {
+      enable = true;
+      settings = {
+        PasswordAuthentication = false;
+        KbdInteractiveAuthentication = false;
+        PermitRootLogin = lib.mkDefault "prohibit-password";
+      };
+    };
+
+    # Optional: Tailscale for secure networking
+    tailscale.enable = lib.mkDefault false;
+  };
+
+  # Essential cloud packages
+  environment.systemPackages = with pkgs; [
+    awscli2
+    htop
+    tmux
+    vim
+    git
+    curl
+    wget
+    jq
+  ];
+
+  # Automatic garbage collection
+  nix.gc = {
+    automatic = true;
+    dates = "weekly";
+    options = "--delete-older-than 14d";
+  };
 
   # Minimal environment for cloud
-  environment.defaultPackages = [ ];
-  documentation.enable = false;
+  environment.defaultPackages = lib.mkDefault [ ];
+  documentation.enable = lib.mkDefault false;
+  documentation.nixos.enable = lib.mkDefault false;
 
-  # Optional: Tailscale for secure access
-  # services.tailscale.enable = true;
+  # Security settings
+  security.sudo.wheelNeedsPassword = lib.mkDefault false;
 }

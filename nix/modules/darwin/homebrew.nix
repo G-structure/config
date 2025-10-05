@@ -6,11 +6,8 @@
     enable = true;
 
     # CLI tools that work better through Homebrew on macOS
-    brews = [
-      "colima"
-      "docker"
-      "docker-compose"
-    ];
+    # Note: Colima, Lima, Docker are managed by services.colima module
+    brews = [];
 
     # GUI applications
     casks = [

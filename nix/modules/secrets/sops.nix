@@ -1,11 +1,18 @@
 # SOPS secrets management configuration
 # Uses Ledger GPG key for encryption/decryption
 { config, pkgs, lib, ... }:
+let
+  primaryUser = config.system.primaryUser;
+  userHome = config.users.users.${primaryUser}.home;
+in
 {
   # SOPS configuration
   sops = {
     # Set GNUPGHOME so SOPS can find the Ledger GPG key
-    gnupg.home = "~/.gnupg-ledger";
+    gnupg.home = "${userHome}/.gnupg-ledger";
+
+    # Explicitly disable SSH key paths (we use GPG only)
+    gnupg.sshKeyPaths = [];
 
     # Default secrets file (can be overridden per secret)
     defaultSopsFile = ../../secrets/secrets.yaml;
@@ -26,6 +33,7 @@
     age           # Modern encryption tool
     ssh-to-age    # Convert SSH keys to age format
     sops          # Secret management
+    yq-go         # YAML processor (Go version) for sops-secret.sh script
   ] ++ lib.optionals pkgs.stdenv.isDarwin [
     pinentry_mac  # macOS GUI for GPG PIN entry
   ];

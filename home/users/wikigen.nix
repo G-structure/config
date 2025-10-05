@@ -1,5 +1,5 @@
 # WikiGen's home-manager configuration
-{ config, pkgs, ... }:
+{ config, pkgs, lib, ... }:
 {
   imports = [
     ../../nix/profiles/hardware-security.nix
@@ -12,18 +12,9 @@
     enable = true;
     enableCompletion = true;
     shellAliases = pkgs.lib.mkIf pkgs.stdenv.isDarwin {
-      git = "ledger-agent wikigen@wikigens-MacBook-Pro -- git";
-      ssh = "ledger-agent wikigen@wikigens-MacBook-Pro -- ssh";
+      git-agent = "ledger-agent wikigen@wikigens-MacBook-Pro -- git";
+      ssh-agent = "ledger-agent wikigen@wikigens-MacBook-Pro -- ssh";
     };
-    initContent = ''
-      # Colima autostart
-      if command -v colima &>/dev/null; then
-        if ! colima status &>/dev/null; then
-          echo "Starting Colima..."
-          colima start --cpu 4 --memory 8 --disk 100
-        fi
-      fi
-    '';
   };
 
   # Git configuration
@@ -31,5 +22,22 @@
     enable = true;
     userName = "Luc Chartier";
     userEmail = "luc@distorted.media";
+  };
+
+  # SSH configuration for linux-builder
+  programs.ssh = {
+    enable = true;
+    matchBlocks = {
+      "linux-builder" = {
+        hostname = "localhost";
+        port = 31022;
+        user = "builder";
+        identityFile = "/etc/nix/builder_ed25519";
+        extraOptions = {
+          StrictHostKeyChecking = "no";
+          UserKnownHostsFile = "/dev/null";
+        };
+      };
+    };
   };
 }
