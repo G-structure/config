@@ -31,6 +31,23 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # Configure the Linux builder VMs with SSL certificates
+    nix.linux-builder.config = { pkgs, ... }: {
+      # Provide CA bundle inside the VM
+      security.pki.certificateFiles = [
+        "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+      ];
+
+      # Tell Nix daemon to use it
+      nix.settings.ssl-cert-file = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+
+      # Environment variables for other tools
+      environment.variables = {
+        SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+        NIX_SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+      };
+    };
+
     # Deploy builder SSH keys from SOPS during activation
     # Note: sops-nix doesn't properly support system-level secrets on darwin,
     # so we use a custom activation script that runs as the user to access GPG
@@ -126,7 +143,7 @@ in
           "-c"
           ''
             cd ${configPath} && \
-            exec ${pkgs.nix}/bin/nix run --impure --option builders "" ${configPath}#linux-builder-x86_64
+            exec ${pkgs.nix}/bin/nix run --impure ${configPath}#linux-builder-x86_64
           ''
         ];
         KeepAlive = true;

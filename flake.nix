@@ -143,6 +143,12 @@
                       virtualisation.darwin-builder.memorySize = pkgs.lib.mkForce (8 * 1024);
                       virtualisation.cores = 6;
                       virtualisation.darwin-builder.hostPort = 31023;
+
+                      # Fix Go builds under QEMU emulation
+                      # Go's async preemption breaks QEMU TCG, disable it
+                      # See: https://github.com/golang/go/issues/36981
+                      nix.settings.extra-sandbox-paths = [ "/dev/urandom" ];
+                      environment.variables.GODEBUG = "asyncpreemptoff=1";
                     }
                   ];
                 };

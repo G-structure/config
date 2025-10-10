@@ -73,8 +73,14 @@ restart-user-services:
 
 # Full rebuild with all service restarts
 full-rebuild:
+    @echo "🔨 Stopping builder VMs and cleaning disk images..."
+    -launchctl stop gui/$(id -u)/org.nixos.nix-linux-builder-aarch64 2>/dev/null
+    -launchctl stop gui/$(id -u)/org.nixos.nix-linux-builder-x86_64 2>/dev/null
+    -rm -f nixos.qcow2
+    @echo "🔧 Rebuilding system configuration..."
     sudo darwin-rebuild switch --flake .#wikigen-mac
     sudo launchctl kickstart -k system/systems.determinate.nix-daemon
+    @echo "🚀 Restarting services with fresh builder VMs..."
     -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-aarch64
     -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-x86_64
     -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-gpg-agent
