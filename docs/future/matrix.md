@@ -1,10 +1,23 @@
-Awesome project. Here’s a clean, production-ish way to add a Matrix homeserver (Synapse) + PostgreSQL + nginx + ACME + TURN (coturn) to your EC2 box — all declaratively with Nix. I wrote it to drop straight into your repo’s module layout (e.g., `nix/modules` / `nix/profiles` like in `G-structure/config`). I use **well-known delegation**, so you don’t have to expose 8448 to the internet; federation will come in over 443. ([matrix-org.github.io][1])
-
+---
+title: Matrix Homeserver Deployment
+description: Deploy a production Matrix homeserver (Synapse) on EC2 using our existing infrastructure
 ---
 
-# 1) Drop-in NixOS module
+# Matrix Homeserver on EC2
 
-Create a file like `nix/profiles/matrix-server.nix`:
+This guide shows how to deploy a production-ready Matrix homeserver (Synapse) with PostgreSQL, nginx, ACME TLS, and TURN (coturn) using our existing EC2 image build infrastructure. The setup uses **well-known delegation** for federation over port 443 (no need to expose 8448).
+
+## Architecture Overview
+
+- **Synapse**: Matrix homeserver
+- **PostgreSQL 16**: Production database (peer auth via socket)
+- **nginx**: Reverse proxy with ACME TLS certificates
+- **coturn**: TURN/STUN server for voice/video calls
+- **SOPS**: Secret management with Ledger GPG encryption
+
+## 1. Create the Matrix Profile Module
+
+Create `nix/profiles/matrix-server.nix`:
 
 ```nix
 # nix/profiles/matrix-server.nix
@@ -212,38 +225,103 @@ in
 
 ---
 
-# 2) Wire it into your host
+## 2. Update EC2 Instance Configuration
 
-In your EC2 host module (the one you pasted), just import the module and set the domain knobs:
+Modify `hosts/ec2-instance.nix` to include the Matrix profile:
 
 ```nix
-# hosts/ec2-prod.nix (or similar)
-{ config, pkgs, lib, inputs, ... }:
+# hosts/ec2-instance.nix
+{ config, pkgs, lib, ... }:
 {
   imports = [
-    ./hardware-configuration.nix
-    ../nix/profiles/matrix-server.nix
-    # inputs.sops-nix.nixosModules.sops   # if not globally imported already
+    ../nix/modules/cloud/ec2-base.nix    # Your existing EC2 base
+    ../nix/profiles/matrix-server.nix    # Add Matrix server profile
   ];
 
-  # Keep your existing bits:
+  # Existing configuration
   nixpkgs.config.allowUnfree = true;
-  networking.hostName = "ec2-prod";
+  networking.hostName = "matrix-prod";   # Consider a descriptive hostname
 
-  # ...your admin user & packages...
+  # Admin user with SSH keys
+  users.users.admin = {
+    isNormalUser = true;
+    extraGroups = [ "wheel" ];
+    openssh.authorizedKeys.keys = [
+      # Add your SSH public keys from SOPS or directly
+    ];
+  };
 
-  # Keep Docker if you need it for other workloads; Synapse runs natively here.
-  virtualisation.docker.enable = true;
+  # Production packages (keep existing)
+  environment.systemPackages = with pkgs; [
+    docker docker-compose
+    kubectl awscli2 terraform
+    git vim tmux htop curl wget jq
+  ];
+
+  # Firewall rules (Matrix ports added by profile)
+  networking.firewall.allowedTCPPorts = [
+    80 443    # HTTP/HTTPS (nginx)
+    5349      # TURN TLS
+  ];
+
+  virtualisation.docker = {
+    enable = true;
+    enableOnBoot = true;
+  };
 
   system.stateVersion = "24.05";
 }
 ```
 
-If you use flakes, also ensure `inputs.sops-nix` is present and `nixosConfigurations.ec2-prod = lib.nixosSystem { modules = [ ... ]; };`.
+## 3. Build the EC2 AMI
+
+Build the AMI with Matrix server included using our existing infrastructure:
+
+```bash
+# For x86_64 (standard EC2 instances)
+nix build .#packages.x86_64-linux.ec2-image
+
+# For ARM64 (Graviton instances - more cost-effective)
+nix build .#packages.aarch64-linux.ec2-image-arm
+```
+
+### Using the Linux Builder (macOS)
+
+If building from macOS, the Linux builder will handle cross-compilation:
+
+```bash
+# Check builder status first
+ssh -p 31022 -i /etc/nix/builder_ed25519 builder@localhost
+
+# Build the AMI
+nix build .#packages.aarch64-linux.ec2-image-arm
+
+# The resulting AMI will be in ./result/
+ls -la result/
+```
+
+### Upload AMI to AWS
+
+```bash
+# Extract the AMI image
+cd result/
+
+# Upload to S3 and register as AMI
+aws s3 cp nixos.vhd s3://your-ami-bucket/matrix-$(date +%Y%m%d).vhd
+
+# Import as AMI
+aws ec2 import-image \
+  --description "Matrix Server NixOS $(date +%Y%m%d)" \
+  --disk-containers \
+    "Description=Matrix NixOS,Format=VHD,UserBucket={S3Bucket=your-ami-bucket,S3Key=matrix-$(date +%Y%m%d).vhd}"
+
+# Get import task ID and wait for completion
+aws ec2 describe-import-image-tasks
+```
 
 ---
 
-# 3) AWS bits you must do outside Nix
+## 4. AWS Infrastructure Setup
 
 **Elastic IP + DNS (Route 53)**
 
@@ -265,17 +343,80 @@ Allow inbound:
 
 ---
 
-# 4) Secrets (sops-nix)
+## 5. Secrets Management with SOPS and Ledger
 
-Encrypt three files in your repo, matching the paths used above:
+Create encrypted secrets using your Ledger GPG key:
 
+### Create Secret Files
+
+```bash
+# Set up GPG environment (already in your .zshrc)
+export GNUPGHOME=~/.gnupg-ledger
+
+# Create the secrets directory structure
+mkdir -p nix/secrets/matrix
+
+# Create registration secret file
+cat > nix/secrets/matrix-registration.yaml << EOF
+registration_shared_secret: "$(openssl rand -base64 48)"
+EOF
+
+# Create TURN secret file
+TURN_SECRET=$(openssl rand -base64 48)
+cat > nix/secrets/matrix-turn.yaml << EOF
+turn_shared_secret: "$TURN_SECRET"
+EOF
+
+# Create coturn secret file (same as TURN)
+echo "$TURN_SECRET" > nix/secrets/turn-secret
+
+# Encrypt with SOPS (Ledger must be connected)
+sops -e -i nix/secrets/matrix-registration.yaml
+sops -e -i nix/secrets/matrix-turn.yaml
+sops -e -i nix/secrets/turn-secret
 ```
-secrets/matrix/registration.yaml   # contents:  registration_shared_secret: "<64+ random>"
-secrets/matrix/turn.yaml           # contents:  turn_shared_secret: "<64+ random>"
-secrets/turn/secret                # contents:  <same 64+ random as above>
+
+### Update SOPS Configuration
+
+Ensure your `.sops.yaml` includes the Matrix secrets:
+
+```yaml
+creation_rules:
+  - path_regex: nix/secrets/matrix-.*\.yaml$
+    pgp: D2A7EC63E350CC488197CB2ED369B07E00FB233E
+  - path_regex: nix/secrets/turn-.*
+    pgp: D2A7EC63E350CC488197CB2ED369B07E00FB233E
 ```
 
-The registration secret is just for bootstrapping an admin via CLI. The TURN secret must match on **both** Synapse and coturn. Using `extraConfigFiles` keeps those values out of the world-readable Nix store, which the NixOS manual recommends for Synapse secrets. ([nixos.org][3])
+### Update Matrix Profile for SOPS
+
+Modify the sops.secrets section in `nix/profiles/matrix-server.nix`:
+
+```nix
+sops.secrets = {
+  "matrix-registration" = {
+    sopsFile = ../../secrets/matrix-registration.yaml;
+    format = "yaml";
+    owner = "matrix-synapse";
+    group = "matrix-synapse";
+    mode = "0400";
+  };
+  "matrix-turn" = {
+    sopsFile = ../../secrets/matrix-turn.yaml;
+    format = "yaml";
+    owner = "matrix-synapse";
+    group = "matrix-synapse";
+    mode = "0400";
+  };
+  "turn-secret" = {
+    sopsFile = ../../secrets/turn-secret;
+    format = "binary";
+    owner = "turnserver";
+    group = "turnserver";
+    mode = "0400";
+  };
+};
+```
 
 ---
 

@@ -28,6 +28,12 @@ bootstrap:
 rebuild:
     sudo darwin-rebuild switch --flake .#wikigen-mac
 
+# Rebuild and restart all services
+rebuild-restart:
+    @just rebuild
+    @echo "🔄 Restarting all services..."
+    @just restart-user-services
+
 # Build without switching (test configuration)
 build:
     darwin-rebuild build --flake .#wikigen-mac
@@ -64,37 +70,40 @@ restart-colima:
 
 # Restart all user services
 restart-user-services:
-    -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-aarch64
-    -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-x86_64
-    -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-gpg-agent
-    -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-ssh-agent
-    -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.gpg-agent
-    -launchctl kickstart -k gui/$(id -u)/org.nixos.colima
+    -launchctl kickstart -kp gui/$(id -u)/org.nixos.nix-linux-builder-aarch64
+    -launchctl kickstart -kp gui/$(id -u)/org.nixos.nix-linux-builder-x86_64
+    -launchctl kickstart -kp gui/$(id -u)/org.nix-community.home.ledger-gpg-agent
+    -launchctl kickstart -kp gui/$(id -u)/org.nix-community.home.ledger-ssh-agent
+    -launchctl kickstart -kp gui/$(id -u)/org.nix-community.home.gpg-agent
+    -launchctl kickstart -kp gui/$(id -u)/org.nixos.colima
 
 # Full rebuild with all service restarts
 full-rebuild:
-    @echo "🔨 Stopping builder VMs and cleaning disk images..."
+    @echo "🔨 Stopping builder VM and cleaning disk images..."
     -launchctl stop gui/$(id -u)/org.nixos.nix-linux-builder-aarch64 2>/dev/null
     -launchctl stop gui/$(id -u)/org.nixos.nix-linux-builder-x86_64 2>/dev/null
     -rm -f nixos.qcow2
+    -rm -f nixos-x86_64.qcow2
     @echo "🔧 Rebuilding system configuration..."
     sudo darwin-rebuild switch --flake .#wikigen-mac
     sudo launchctl kickstart -k system/systems.determinate.nix-daemon
-    @echo "🚀 Restarting services with fresh builder VMs..."
+    @echo "🚀 Restarting services with fresh builder VM..."
     -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-aarch64
-    -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-x86_64
+    -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-x86_64 2>/dev/null || true
     -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-gpg-agent
-    -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-ssh-agent
-    -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.gpg-agent
-    -launchctl kickstart -k gui/$(id -u)/org.nixos.colima
+    #-launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-ssh-agent
+    #-launchctl kickstart -k gui/$(id -u)/org.nix-community.home.gpg-agent
+    #-launchctl kickstart -k gui/$(id -u)/org.nixos.colima
 
-# Check builder status (both aarch64 and x86_64)
+# Check builder status (separate VMs for aarch64 and x86_64)
 check-builder:
     @echo "=== Checking aarch64 builder (port 31022) ==="
-    ssh -p 31022 -i ~/.nix-linux-builder/builder_ed25519 builder@localhost echo "✓ aarch64 builder is running"
+    @ssh -p 31022 -i ~/.nix-linux-builder/builder_ed25519 -o ConnectTimeout=5 builder@localhost echo "✓ aarch64 builder is running" || echo "✗ aarch64 builder is not running"
     @echo ""
     @echo "=== Checking x86_64 builder (port 31023) ==="
-    ssh -p 31023 -i ~/.nix-linux-builder/builder_ed25519 builder@localhost echo "✓ x86_64 builder is running"
+    @ssh -p 31023 -i ~/.nix-linux-builder/builder_ed25519 -o ConnectTimeout=5 builder@localhost echo "✓ x86_64 builder is running" || echo "✗ x86_64 builder is not running"
+    @echo ""
+    @echo "Note: x86_64 builder runs qemu-system-x86_64 for proper x86_64 support (no emulation)"
 
 # View builder logs (aarch64 by default)
 logs-builder arch="aarch64":
