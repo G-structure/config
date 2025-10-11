@@ -75,4 +75,12 @@ in
     mkdir -p /var/lib/linux-builder-aarch64
     mkdir -p /var/lib/linux-builder-x86
   '';
+
+  # Fix builder key permissions so users can read it
+  system.activationScripts.postActivation.text = ''
+    if [ -f /etc/nix/builder_ed25519 ]; then
+      chmod 644 /etc/nix/builder_ed25519
+      chown root:wheel /etc/nix/builder_ed25519
+    fi
+  '';
 }

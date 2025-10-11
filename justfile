@@ -82,6 +82,8 @@ full-rebuild:
     @echo "🔨 Stopping builder VM and cleaning disk images..."
     -launchctl stop gui/$(id -u)/org.nixos.nix-linux-builder-aarch64 2>/dev/null
     -launchctl stop gui/$(id -u)/org.nixos.nix-linux-builder-x86_64 2>/dev/null
+    -docker-builder stop
+    -docker-builder remove
     -rm -f nixos.qcow2
     -rm -f nixos-x86_64.qcow2
     @echo "🔧 Rebuilding system configuration..."
@@ -91,9 +93,10 @@ full-rebuild:
     -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-aarch64
     -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-x86_64 2>/dev/null || true
     -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-gpg-agent
-    #-launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-ssh-agent
-    #-launchctl kickstart -k gui/$(id -u)/org.nix-community.home.gpg-agent
-    #-launchctl kickstart -k gui/$(id -u)/org.nixos.colima
+    -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-ssh-agent
+    -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.gpg-agent
+    -launchctl kickstart -k gui/$(id -u)/org.nixos.colima
+    -docker-builder start
 
 # Check builder status (separate VMs for aarch64 and x86_64)
 check-builder:

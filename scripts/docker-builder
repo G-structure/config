@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Docker-based Nix remote builder management
+set -euo pipefail
+
+BUILDER_NAME="${BUILDER_NAME:-nix-builder-x86}"
+BUILDER_PORT="${BUILDER_PORT:-2222}"
+BUILDER_IMAGE="${BUILDER_IMAGE:-nixos/nix:latest}"
+SSH_KEY="/etc/nix/builder_ed25519"
+
+cmd_start() {
+    if docker ps -a --format '{{.Names}}' | grep -q "^${BUILDER_NAME}$"; then
+        if docker ps --format '{{.Names}}' | grep -q "^${BUILDER_NAME}$"; then
+            echo "Builder ${BUILDER_NAME} is already running"
+            return 0
+        fi
+        echo "Starting existing builder ${BUILDER_NAME}..."
+        docker start "${BUILDER_NAME}"
+    else
+        echo "Creating new builder ${BUILDER_NAME}..."
+
+        # Create initialization script
+        local init_script="/tmp/nix-builder-init-$$.sh"
+        cat > "$init_script" <<'INIT_EOF'
+#!/bin/sh
+set -e
+mkdir -p /etc/nix /etc/ssh /root/.ssh /run/sshd
+echo 'experimental-features = nix-command flakes' > /etc/nix/nix.conf
+nix-env -iA nixpkgs.openssh nixpkgs.git
+ssh-keygen -A
+exec /nix/var/nix/profiles/default/bin/sshd -D -e -p 22
+INIT_EOF
+
+        docker run -d \
+            --name "${BUILDER_NAME}" \
+            --platform linux/amd64 \
+            -p "${BUILDER_PORT}:22" \
+            --restart unless-stopped \
+            --security-opt seccomp=unconfined \
+            -v nix-store-${BUILDER_NAME}:/nix \
+            "${BUILDER_IMAGE}" \
+            sh -c "$(cat "$init_script")"
+
+        rm -f "$init_script"
+
+        # Wait for container to start
+        sleep 2
+
+        # Copy SSH key if available
+        if [ -f "${SSH_KEY}.pub" ]; then
+            echo "Installing SSH authorized key..."
+            docker exec "${BUILDER_NAME}" sh -c 'mkdir -p /root/.ssh && chmod 700 /root/.ssh'
+            docker cp "${SSH_KEY}.pub" "${BUILDER_NAME}:/root/.ssh/authorized_keys"
+            docker exec "${BUILDER_NAME}" chmod 600 /root/.ssh/authorized_keys
+        fi
+    fi
+
+    echo "Waiting for SSH to be ready..."
+    for i in {1..30}; do
+        if nc -z localhost "${BUILDER_PORT}" 2>/dev/null; then
+            echo "Builder ${BUILDER_NAME} is ready on port ${BUILDER_PORT}"
+            return 0
+        fi
+        sleep 1
+    done
+    echo "Warning: Builder may not be ready yet"
+}
+
+cmd_stop() {
+    if docker ps --format '{{.Names}}' | grep -q "^${BUILDER_NAME}$"; then
+        echo "Stopping builder ${BUILDER_NAME}..."
+        docker stop "${BUILDER_NAME}"
+    else
+        echo "Builder ${BUILDER_NAME} is not running"
+    fi
+}
+
+cmd_restart() {
+    cmd_stop
+    sleep 2
+    cmd_start
+}
+
+cmd_remove() {
+    cmd_stop
+    if docker ps -a --format '{{.Names}}' | grep -q "^${BUILDER_NAME}$"; then
+        echo "Removing builder ${BUILDER_NAME}..."
+        docker rm "${BUILDER_NAME}"
+    fi
+}
+
+cmd_logs() {
+    docker logs -f "${BUILDER_NAME}"
+}
+
+cmd_status() {
+    if docker ps --format '{{.Names}}' | grep -q "^${BUILDER_NAME}$"; then
+        echo "✓ Builder ${BUILDER_NAME} is running"
+        echo "  Port: ${BUILDER_PORT}"
+        echo "  Platform: $(docker inspect -f '{{.Platform}}' "${BUILDER_NAME}" 2>/dev/null || echo 'unknown')"
+        docker ps --filter "name=${BUILDER_NAME}" --format "  Status: {{.Status}}"
+    else
+        echo "✗ Builder ${BUILDER_NAME} is not running"
+        if docker ps -a --format '{{.Names}}' | grep -q "^${BUILDER_NAME}$"; then
+            echo "  (container exists but is stopped)"
+        fi
+    fi
+}
+
+cmd_ssh() {
+    ssh -p "${BUILDER_PORT}" -i "${SSH_KEY}" \
+        -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/dev/null \
+        root@localhost "$@"
+}
+
+cmd_help() {
+    cat <<EOF
+Usage: docker-builder <command>
+
+Commands:
+  start     Start the builder container
+  stop      Stop the builder container
+  restart   Restart the builder container
+  remove    Stop and remove the builder container
+  logs      Show builder logs (follow)
+  status    Show builder status
+  ssh       SSH into the builder
+  help      Show this help
+
+Environment variables:
+  BUILDER_NAME    Container name (default: nix-builder-x86)
+  BUILDER_PORT    SSH port (default: 2222)
+  BUILDER_IMAGE   Docker image (default: nixos/nix:latest)
+
+Examples:
+  docker-builder start
+  docker-builder status
+  BUILDER_NAME=nix-builder-2 BUILDER_PORT=2223 docker-builder start
+EOF
+}
+
+case "${1:-}" in
+    start)   cmd_start ;;
+    stop)    cmd_stop ;;
+    restart) cmd_restart ;;
+    remove)  cmd_remove ;;
+    logs)    cmd_logs ;;
+    status)  cmd_status ;;
+    ssh)     shift; cmd_ssh "$@" ;;
+    help|-h|--help) cmd_help ;;
+    *)
+        echo "Unknown command: ${1:-}"
+        echo "Run 'docker-builder help' for usage"
+        exit 1
+        ;;
+esac
