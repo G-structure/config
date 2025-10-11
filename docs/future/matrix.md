@@ -420,55 +420,124 @@ sops.secrets = {
 
 ---
 
-# 5) Deploy & bootstrap
+## 6. Deploy & Bootstrap
 
-1. Rebuild:
+### Launch EC2 Instance
 
+```bash
+# Launch instance from your custom AMI
+aws ec2 run-instances \
+  --image-id ami-YOUR-MATRIX-AMI \
+  --instance-type t3.medium \
+  --key-name your-key \
+  --security-group-ids sg-matrix \
+  --subnet-id subnet-xxx \
+  --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=matrix-prod}]'
+
+# Attach Elastic IP
+aws ec2 associate-address \
+  --instance-id i-xxx \
+  --allocation-id eipalloc-xxx
 ```
-sudo nixos-rebuild switch --flake .#ec2-prod
+
+### Initial System Check
+
+```bash
+# SSH into the instance
+ssh admin@your-matrix-server.com
+
+# Check all services are running
+systemctl status matrix-synapse nginx coturn postgresql
+
+# View logs if needed
+journalctl -u matrix-synapse -f
 ```
 
-2. Create an admin user (uses the **registration_shared_secret**):
+### Create Admin User
 
-```
+```bash
+# Use the registration shared secret to create an admin
 sudo -u matrix-synapse \
-  ${pkgs.matrix-synapse}/bin/register_new_matrix_user \
-  -k "$(yq -r '.registration_shared_secret' /run/secrets/matrix/registration.yaml)" \
-  -a -u admin http://localhost:8008
+  register_new_matrix_user \
+  -c /etc/matrix-synapse/homeserver.yaml \
+  -u admin \
+  -a  # admin flag
 ```
 
-(You can also use the Admin API; the CLI is the standard quick bootstrap. ([matrix-org.github.io][8]))
+### Test Federation
 
-3. Test federation
-   Open the **Matrix Federation Tester**, enter your `server_name` (the apex, e.g., `example.com`). You should see green checks if `.well-known` is correct and TLS works. ([federationtester.matrix.org][9])
-
----
-
-# 6) Notes, gotchas, and options
-
-* **PostgreSQL auth model**: The NixOS module defaults to peer/ident over the local socket, so the `matrix-synapse` **system user** maps to the DB role of the same name. No password required. Keep Synapse connecting to `/run/postgresql` as shown. ([nixos.org][3])
-* **Don’t split YAML “blocks” across multiple `extraConfigFiles`**: put all keys of a given block in one file (secrets can be their own tiny files). This avoids Synapse config parsing pitfalls when combining files. ([GitHub][10])
-* **Why delegation?** By returning JSON at `https://example.com/.well-known/matrix/server` that points to `matrix.example.com:443`, other servers learn where to federate without requiring public 8448. ([matrix-org.github.io][1])
-* **TURN ports**: Open 3478/udp (plain) and 5349/tcp+udp (TLS). Also the relay range (49152–65535/udp). Synapse references your TURN via `turn_uris` and signs credentials with `turn_shared_secret`. ([matrix-org.github.io][4])
-* **Element Web (optional)**: Add `pkgs.element-web` and serve it at, say, `/element/` on `matrix.${domain}`:
-
-  ```nix
-  services.nginx.virtualHosts."${synapseHost}".locations."/element/".alias = pkgs.element-web + "/";
-  ```
-
-  (You can also customize its config, but this is the quickest path. ([NixOS Discourse][11]))
-* **Workers/Redis later**: If you need more scale, Synapse workers + Redis are supported via `services.matrix-synapse.workers`. Start simple; add workers when needed. ([MyNixOS][12])
+Open the [Matrix Federation Tester](https://federationtester.matrix.org/) and enter your `server_name` (e.g., `example.com`). You should see green checks for `.well-known` delegation and TLS.
 
 ---
 
-# 7) Quick checklist
+## 7. Production Notes & Best Practices
 
-* [ ] Elastic IP associated to EC2 & DNS A/AAAA for `example.com`, `matrix.example.com`, `turn.example.com`. ([AWS Documentation][5])
-* [ ] Security group allows 80/443 TCP; 3478 UDP; 5349 TCP+UDP; 49152–65535 UDP. ([AWS Documentation][7])
-* [ ] `nixos-rebuild switch` succeeded; `matrix-synapse`, `nginx`, and `coturn` services are active.
-* [ ] Federation tester is **green** for `example.com`. ([federationtester.matrix.org][9])
+### Architecture Decisions
 
-If you want, I can tailor the module to your exact flake layout (and wire in your existing `ec2-prod` config), or add a tiny Terraform snippet for the Route 53 records + security group to match the ports above.
+* **PostgreSQL with peer auth**: Uses local socket authentication - the `matrix-synapse` system user connects directly without passwords
+* **Well-known delegation**: Federation traffic comes through port 443 via nginx, no need to expose port 8448
+* **SOPS with Ledger GPG**: All secrets are encrypted with your hardware wallet key, never exposed in the Nix store
+
+### Common Issues & Solutions
+
+* **YAML config merging**: Keep related config keys in the same file when using `extraConfigFiles`
+* **TURN connectivity**: Ensure UDP ports 49152-65535 are open in both NixOS firewall and AWS security group
+* **Ledger timeout**: When encrypting with SOPS, confirm on device within 10 seconds
+
+### Optional Enhancements
+
+```nix
+# Add Element Web client
+services.nginx.virtualHosts."${synapseHost}".locations."/element/" = {
+  alias = "${pkgs.element-web}/";
+};
+
+# Enable Synapse workers for scale
+services.matrix-synapse.workers = {
+  enable = true;
+  config = { ... };
+};
+
+# Add monitoring
+services.prometheus.exporters.matrix-synapse.enable = true;
+```
+
+---
+
+## 8. Quick Start Checklist
+
+### Pre-deployment
+- [ ] Create Matrix profile at `nix/profiles/matrix-server.nix`
+- [ ] Update `hosts/ec2-instance.nix` to import Matrix profile
+- [ ] Generate and encrypt secrets with SOPS (Ledger connected)
+- [ ] Build EC2 AMI: `nix build .#packages.x86_64-linux.ec2-image`
+- [ ] Upload AMI to AWS and register
+
+### AWS Infrastructure
+- [ ] Create/update security group with Matrix ports
+- [ ] Allocate Elastic IP
+- [ ] Configure Route 53 DNS records for all domains
+- [ ] Launch EC2 instance from custom AMI
+- [ ] Associate Elastic IP to instance
+
+### Post-deployment
+- [ ] SSH to instance and verify all services running
+- [ ] Create initial admin user
+- [ ] Test federation at [federationtester.matrix.org](https://federationtester.matrix.org/)
+- [ ] Configure Element Web or other clients
+- [ ] Set up monitoring and backups
+
+## 9. Integration with Existing Infrastructure
+
+This Matrix deployment integrates seamlessly with your existing Nix configuration:
+
+- **Modular profiles**: Matrix server is just another profile like `developer` or `cloud-cli`
+- **EC2 images**: Built using your existing `nixos-generators` setup
+- **Secrets management**: Uses your Ledger-based SOPS workflow
+- **Linux builder**: macOS users can cross-compile via the declarative builder VM
+- **Infrastructure as Code**: Can be managed via your Terranix modules if desired
+
+For Terraform integration, add the Matrix infrastructure to `nix/infra/aws.nix` to manage everything declaratively.
 
 [1]: https://matrix-org.github.io/synapse/latest/delegate.html?utm_source=chatgpt.com "Delegation - Synapse - GitHub Pages"
 [2]: https://matrix-org.github.io/synapse/latest/postgres.html?utm_source=chatgpt.com "Using Postgres - Synapse - GitHub Pages"
