@@ -211,6 +211,37 @@ This guide documents the **recommended production deployment approach** for runn
 
 ## Prerequisites
 
+### Repository Structure
+
+This guide assumes you have the following files in your Nix configuration:
+
+```
+Config/
+├── flake.nix                           # Main flake with package outputs
+├── nix/
+│   ├── modules/
+│   │   ├── common.nix                  # Cross-platform common config
+│   │   ├── linux-base.nix              # Linux-specific base config
+│   │   ├── cloud/
+│   │   │   └── ec2-base.nix           # EC2-specific configuration
+│   │   └── secrets/
+│   │       └── sops.nix                # SOPS secrets management
+│   ├── profiles/
+│   │   └── matrix-server.nix           # Matrix homeserver profile
+│   └── infra/
+│       ├── aws.nix                     # Base AWS Terranix config
+│       └── matrix.nix                  # Matrix-specific infrastructure
+├── hosts/
+│   └── ec2-matrix.nix                  # EC2 Matrix host configuration
+└── docs/
+    └── guides/deployment/
+        └── terraform-matrix.md         # This guide
+```
+
+**Key files to review:**
+- `nix/modules/cloud/ec2-base.nix` - EC2 optimizations (already in repo)
+- `nix/infra/aws.nix` - Base AWS infrastructure (already in repo)
+
 ### Required Tools
 
 ```bash
@@ -551,49 +582,49 @@ Create `hosts/ec2-matrix.nix`:
 
 ```nix
 # hosts/ec2-matrix.nix
-{ config, pkgs, lib, modulesPath, ... }:
+{ config, pkgs, lib, ... }:
 
 {
   imports = [
-    "${modulesPath}/virtualisation/amazon-image.nix"
-    ../nix/modules/common.nix
-    ../nix/modules/linux-base.nix
-    ../nix/profiles/matrix-server.nix
-    ../nix/modules/secrets/sops.nix
+    ../nix/modules/cloud/ec2-base.nix      # EC2-specific base config
+    ../nix/modules/common.nix              # Cross-platform common config
+    ../nix/modules/linux-base.nix          # Linux-specific base config
+    ../nix/profiles/matrix-server.nix      # Matrix homeserver profile
+    ../nix/modules/secrets/sops.nix        # SOPS secrets management
   ];
 
-  # Set primary user
+  # Set primary user for SOPS home directory resolution
   system.primaryUser = "admin";
 
-  # EC2-specific settings
+  # Override EC2 base hostname
   networking.hostName = "matrix-prod";
 
-  # Amazon image settings
-  amazonImage = {
-    sizeMB = 16384;  # 16 GB root volume
+  # Amazon image size (for nixos-generators)
+  amazonImage.sizeMB = lib.mkDefault 16384;  # 16 GB root volume
+
+  # Admin user configuration
+  users.users.admin = {
+    isNormalUser = true;
+    extraGroups = [ "wheel" ];
+    openssh.authorizedKeys.keys = [
+      # Add your SSH public key here
+      "ssh-ed25519 AAAA... your-key@laptop"
+    ];
   };
 
-  # Enable cloud-init for initial setup
-  services.cloud-init.enable = true;
-
-  # Automatic updates (optional)
-  system.autoUpgrade = {
-    enable = false;  # We use AMI updates instead
-  };
-
-  # Boot loader for EC2
-  boot.loader.grub = {
-    device = lib.mkDefault "/dev/xvda";
-    efiSupport = false;
-  };
-
-  # EC2 instance metadata service v2 (recommended)
-  services.cloud-init.settings = {
-    datasource.Ec2.metadata_urls = [ "http://169.254.169.254" ];
-    datasource.Ec2.timeout = 10;
-    datasource.Ec2.max_wait = 60;
-  };
+  system.stateVersion = "24.11";
 }
+```
+
+**Note:** The `ec2-base.nix` module provides:
+- ✅ EC2-optimized boot settings (console output, partition growing)
+- ✅ systemd-networkd for cloud networking
+- ✅ Cloud-init for EC2 metadata
+- ✅ AWS SSM Agent for Session Manager access
+- ✅ Secure SSH (no password auth)
+- ✅ Essential cloud packages (awscli2, htop, vim, etc.)
+- ✅ Automatic garbage collection (weekly)
+- ✅ Minimal documentation (saves disk space)
 ```
 
 ### Step 3: Add Package Output to Flake
@@ -922,24 +953,16 @@ Create `nix/infra/matrix.nix`:
     };
   };
 
-  # Policy: CloudWatch Logs (optional)
-  resource.aws_iam_role_policy.matrix_logs = {
-    name = "matrix-cloudwatch-logs";
+  # Policy: CloudWatch Agent (metrics + logs)
+  resource.aws_iam_role_policy_attachment.matrix_cloudwatch = {
     role = "\${aws_iam_role.matrix.name}";
+    policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy";
+  };
 
-    policy = builtins.toJSON {
-      Version = "2012-10-17";
-      Statement = [{
-        Effect = "Allow";
-        Action = [
-          "logs:CreateLogGroup"
-          "logs:CreateLogStream"
-          "logs:PutLogEvents"
-          "logs:DescribeLogStreams"
-        ];
-        Resource = "arn:aws:logs:*:*:*";
-      }];
-    };
+  # Policy: SSM Agent (for Session Manager access)
+  resource.aws_iam_role_policy_attachment.matrix_ssm = {
+    role = "\${aws_iam_role.matrix.name}";
+    policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore";
   };
 
   # Instance Profile
@@ -1916,6 +1939,712 @@ Visit [https://federationtester.matrix.org/](https://federationtester.matrix.org
 | **CORS headers missing** | Browser errors on well-known | Check nginx config has `add_header Access-Control-Allow-Origin *` |
 | **Certificate invalid** | TLS errors | Check ACME cert renewal: `systemctl status acme-matrix.example.com.service` |
 | **Port 443 unreachable** | Connection refused | Check security group allows 443 from 0.0.0.0/0 |
+
+### Observability (Day One Monitoring)
+
+Production Matrix deployments need proper observability from day one. This section covers Prometheus metrics, Grafana dashboards, and CloudWatch integration.
+
+#### Prometheus Metrics
+
+Synapse exposes comprehensive Prometheus metrics out of the box. Enable the metrics endpoint in your Matrix configuration:
+
+**Update `nix/profiles/matrix-server.nix`:**
+
+```nix
+# Matrix Synapse (with metrics enabled)
+services.matrix-synapse = {
+  enable = true;
+
+  settings = {
+    # ... existing settings ...
+
+    # Enable Prometheus metrics
+    enable_metrics = true;
+
+    listeners = [
+      # Existing client/federation listener
+      {
+        port = 8008;
+        bind_addresses = [ "127.0.0.1" "::1" ];
+        type = "http";
+        tls = false;
+        x_forwarded = true;
+        resources = [{ names = [ "client" "federation" ]; compress = true; }];
+      }
+      # Metrics listener (Prometheus scraping)
+      {
+        port = 9000;
+        bind_addresses = [ "127.0.0.1" ];
+        type = "metrics";
+        tls = false;
+      }
+    ];
+  };
+};
+```
+
+**Test metrics endpoint:**
+
+```bash
+ssh admin@matrix.example.com
+curl http://localhost:9000/_synapse/metrics
+
+# Should return Prometheus-format metrics:
+# synapse_http_server_requests_total{...} 123
+# synapse_storage_events_persisted_total{...} 456
+# ...
+```
+
+#### Prometheus Server Setup
+
+**Add Prometheus to your EC2 configuration:**
+
+```nix
+# hosts/ec2-matrix.nix
+{
+  # ... existing config ...
+
+  # Prometheus server
+  services.prometheus = {
+    enable = true;
+    port = 9090;
+
+    # Only listen on localhost (access via SSH tunnel)
+    listenAddress = "127.0.0.1";
+
+    scrapeConfigs = [
+      {
+        job_name = "synapse";
+        scrape_interval = "15s";
+        static_configs = [{
+          targets = [ "127.0.0.1:9000" ];
+          labels = {
+            instance = "matrix-prod";
+            job = "synapse";
+          };
+        }];
+      }
+      {
+        job_name = "node-exporter";
+        scrape_interval = "15s";
+        static_configs = [{
+          targets = [ "127.0.0.1:9100" ];
+          labels = {
+            instance = "matrix-prod";
+          };
+        }];
+      }
+      {
+        job_name = "postgres-exporter";
+        scrape_interval = "15s";
+        static_configs = [{
+          targets = [ "127.0.0.1:9187" ];
+          labels = {
+            instance = "matrix-prod";
+          };
+        }];
+      }
+    ];
+
+    # Retention period
+    retentionTime = "30d";
+  };
+
+  # Node exporter (system metrics)
+  services.prometheus.exporters.node = {
+    enable = true;
+    port = 9100;
+    enabledCollectors = [
+      "systemd"
+      "filesystem"
+      "cpu"
+      "meminfo"
+      "diskstats"
+      "netdev"
+    ];
+  };
+
+  # PostgreSQL exporter (database metrics)
+  services.prometheus.exporters.postgres = {
+    enable = true;
+    port = 9187;
+    runAsLocalSuperUser = true;
+  };
+}
+```
+
+**Access Prometheus UI via SSH tunnel:**
+
+```bash
+# From laptop
+ssh -L 9090:localhost:9090 admin@matrix.example.com
+
+# Open browser: http://localhost:9090
+# Query examples:
+# - synapse_http_server_requests_total
+# - synapse_storage_events_persisted_total
+# - rate(synapse_http_server_requests_total[5m])
+```
+
+#### Grafana Dashboard
+
+**Install Grafana on EC2:**
+
+```nix
+# hosts/ec2-matrix.nix
+{
+  # ... existing config ...
+
+  # Grafana for dashboards
+  services.grafana = {
+    enable = true;
+    settings = {
+      server = {
+        http_addr = "127.0.0.1";
+        http_port = 3000;
+        domain = "matrix.example.com";
+      };
+
+      security = {
+        admin_user = "admin";
+        admin_password = "$__file{/run/secrets/grafana/admin_password}";
+      };
+
+      # Anonymous viewing (optional, for read-only dashboards)
+      "auth.anonymous" = {
+        enabled = false;
+      };
+    };
+
+    # Prometheus data source
+    provision = {
+      enable = true;
+      datasources.settings.datasources = [{
+        name = "Prometheus";
+        type = "prometheus";
+        url = "http://127.0.0.1:9090";
+        isDefault = true;
+      }];
+
+      # Pre-configure Synapse dashboard
+      dashboards.settings.providers = [{
+        name = "Synapse";
+        options.path = "/var/lib/grafana/dashboards";
+      }];
+    };
+  };
+
+  # Store Grafana admin password in SOPS
+  sops.secrets."grafana/admin_password" = {
+    sopsFile = ../../secrets/grafana-password;
+    format = "binary";
+    owner = "grafana";
+    mode = "0400";
+  };
+}
+```
+
+**Import official Synapse dashboard:**
+
+```bash
+# SSH to server
+ssh admin@matrix.example.com
+
+# Create dashboard directory
+sudo mkdir -p /var/lib/grafana/dashboards
+
+# Download official Synapse dashboard
+sudo curl -o /var/lib/grafana/dashboards/synapse.json \
+  https://raw.githubusercontent.com/matrix-org/synapse/develop/contrib/grafana/synapse.json
+
+# Reload Grafana
+sudo systemctl reload grafana
+```
+
+**Access Grafana via SSH tunnel:**
+
+```bash
+# From laptop
+ssh -L 3000:localhost:3000 admin@matrix.example.com
+
+# Open browser: http://localhost:3000
+# Login: admin / <your-password>
+# Navigate to: Dashboards → Synapse
+```
+
+**Official Synapse Dashboard** (Dashboard ID: 19419)
+- Shows: HTTP request rates, event persistence, cache hit rates
+- Alerts: Database lag, replication lag, federation errors
+- Import from: https://grafana.com/grafana/dashboards/19419
+
+#### CloudWatch Integration
+
+For native AWS monitoring and alarms, enable CloudWatch agent:
+
+**Add CloudWatch agent to NixOS configuration:**
+
+```nix
+# hosts/ec2-matrix.nix
+{
+  # ... existing config ...
+
+  # CloudWatch agent for AWS-native monitoring
+  services.amazon-cloudwatch-agent = {
+    enable = true;
+  };
+
+  # CloudWatch agent configuration
+  environment.etc."amazon-cloudwatch-agent/config.json".text = builtins.toJSON {
+    agent = {
+      metrics_collection_interval = 60;
+      run_as_user = "cwagent";
+    };
+
+    metrics = {
+      namespace = "Matrix/EC2";
+      metrics_collected = {
+        cpu = {
+          measurement = [
+            { name = "cpu_usage_idle"; rename = "CPU_IDLE"; unit = "Percent"; }
+            { name = "cpu_usage_iowait"; rename = "CPU_IOWAIT"; unit = "Percent"; }
+          ];
+          metrics_collection_interval = 60;
+          totalcpu = false;
+        };
+
+        disk = {
+          measurement = [
+            { name = "used_percent"; rename = "DISK_USED"; unit = "Percent"; }
+            { name = "free"; rename = "DISK_FREE"; unit = "Gigabytes"; }
+          ];
+          metrics_collection_interval = 60;
+          resources = [ "/" ];
+        };
+
+        diskio = {
+          measurement = [
+            { name = "io_time"; unit = "Milliseconds"; }
+            { name = "read_bytes"; unit = "Bytes"; }
+            { name = "write_bytes"; unit = "Bytes"; }
+          ];
+          metrics_collection_interval = 60;
+        };
+
+        mem = {
+          measurement = [
+            { name = "mem_used_percent"; rename = "MEM_USED"; unit = "Percent"; }
+          ];
+          metrics_collection_interval = 60;
+        };
+
+        netstat = {
+          measurement = [
+            { name = "tcp_established"; }
+            { name = "tcp_time_wait"; }
+          ];
+          metrics_collection_interval = 60;
+        };
+      };
+    };
+
+    logs = {
+      logs_collected = {
+        files = {
+          collect_list = [
+            {
+              file_path = "/var/log/matrix-synapse/homeserver.log";
+              log_group_name = "/matrix/synapse";
+              log_stream_name = "{instance_id}";
+              timezone = "UTC";
+            }
+            {
+              file_path = "/var/log/nginx/access.log";
+              log_group_name = "/matrix/nginx";
+              log_stream_name = "{instance_id}/access";
+              timezone = "UTC";
+            }
+            {
+              file_path = "/var/log/nginx/error.log";
+              log_group_name = "/matrix/nginx";
+              log_stream_name = "{instance_id}/error";
+              timezone = "UTC";
+            }
+          ];
+        };
+      };
+    };
+  };
+
+  # Ensure log directories exist
+  systemd.tmpfiles.rules = [
+    "d /var/log/matrix-synapse 0755 matrix-synapse matrix-synapse -"
+    "d /var/log/nginx 0755 nginx nginx -"
+  ];
+}
+```
+
+**Add CloudWatch alarms to Terranix:**
+
+```nix
+# nix/infra/matrix.nix
+{
+  # ... existing resources ...
+
+  # CloudWatch Log Groups
+  resource.aws_cloudwatch_log_group.matrix_synapse = {
+    name = "/matrix/synapse";
+    retention_in_days = 30;
+
+    tags = {
+      Name = "matrix-synapse-logs";
+      Service = "matrix";
+    };
+  };
+
+  resource.aws_cloudwatch_log_group.matrix_nginx = {
+    name = "/matrix/nginx";
+    retention_in_days = 14;
+
+    tags = {
+      Name = "matrix-nginx-logs";
+      Service = "matrix";
+    };
+  };
+
+  # SNS Topic for alerts (optional)
+  resource.aws_sns_topic.matrix_alerts = {
+    name = "matrix-homeserver-alerts";
+
+    tags = {
+      Name = "matrix-alerts";
+      Service = "matrix";
+    };
+  };
+
+  resource.aws_sns_topic_subscription.matrix_email = {
+    topic_arn = "\${aws_sns_topic.matrix_alerts.arn}";
+    protocol = "email";
+    endpoint = "admin@example.com";  # Replace with your email
+  };
+
+  # CPU Alarm
+  resource.aws_cloudwatch_metric_alarm.matrix_cpu_high = {
+    alarm_name = "matrix-high-cpu";
+    comparison_operator = "GreaterThanThreshold";
+    evaluation_periods = 2;
+    metric_name = "CPUUtilization";
+    namespace = "AWS/EC2";
+    period = 300;
+    statistic = "Average";
+    threshold = 80;
+    alarm_description = "Alert when CPU exceeds 80% for 10 minutes";
+    alarm_actions = [ "\${aws_sns_topic.matrix_alerts.arn}" ];
+
+    dimensions = {
+      InstanceId = "\${aws_instance.matrix.id}";
+    };
+
+    tags = {
+      Name = "matrix-cpu-alarm";
+    };
+  };
+
+  # Memory Alarm (requires CloudWatch agent)
+  resource.aws_cloudwatch_metric_alarm.matrix_memory_high = {
+    alarm_name = "matrix-high-memory";
+    comparison_operator = "GreaterThanThreshold";
+    evaluation_periods = 2;
+    metric_name = "MEM_USED";
+    namespace = "Matrix/EC2";
+    period = 300;
+    statistic = "Average";
+    threshold = 85;
+    alarm_description = "Alert when memory usage exceeds 85%";
+    alarm_actions = [ "\${aws_sns_topic.matrix_alerts.arn}" ];
+
+    dimensions = {
+      InstanceId = "\${aws_instance.matrix.id}";
+    };
+
+    tags = {
+      Name = "matrix-memory-alarm";
+    };
+  };
+
+  # Disk Alarm
+  resource.aws_cloudwatch_metric_alarm.matrix_disk_high = {
+    alarm_name = "matrix-high-disk";
+    comparison_operator = "GreaterThanThreshold";
+    evaluation_periods = 1;
+    metric_name = "DISK_USED";
+    namespace = "Matrix/EC2";
+    period = 300;
+    statistic = "Average";
+    threshold = 80;
+    alarm_description = "Alert when disk usage exceeds 80%";
+    alarm_actions = [ "\${aws_sns_topic.matrix_alerts.arn}" ];
+
+    dimensions = {
+      InstanceId = "\${aws_instance.matrix.id}";
+      path = "/";
+      device = "nvme0n1p1";
+      fstype = "ext4";
+    };
+
+    tags = {
+      Name = "matrix-disk-alarm";
+    };
+  };
+
+  # Status Check Failed Alarm
+  resource.aws_cloudwatch_metric_alarm.matrix_status_check = {
+    alarm_name = "matrix-status-check-failed";
+    comparison_operator = "GreaterThanThreshold";
+    evaluation_periods = 2;
+    metric_name = "StatusCheckFailed";
+    namespace = "AWS/EC2";
+    period = 60;
+    statistic = "Maximum";
+    threshold = 0;
+    alarm_description = "Alert when EC2 status checks fail";
+    alarm_actions = [ "\${aws_sns_topic.matrix_alerts.arn}" ];
+
+    dimensions = {
+      InstanceId = "\${aws_instance.matrix.id}";
+    };
+
+    tags = {
+      Name = "matrix-status-check-alarm";
+    };
+  };
+
+  # Synapse Error Log Alarm (pattern matching)
+  resource.aws_cloudwatch_log_metric_filter.synapse_errors = {
+    name = "synapse-error-count";
+    log_group_name = "\${aws_cloudwatch_log_group.matrix_synapse.name}";
+    pattern = "[ERROR]";
+
+    metric_transformation = {
+      name = "SynapseErrorCount";
+      namespace = "Matrix/Logs";
+      value = "1";
+      default_value = 0;
+    };
+  };
+
+  resource.aws_cloudwatch_metric_alarm.matrix_synapse_errors = {
+    alarm_name = "matrix-synapse-errors";
+    comparison_operator = "GreaterThanThreshold";
+    evaluation_periods = 1;
+    metric_name = "SynapseErrorCount";
+    namespace = "Matrix/Logs";
+    period = 300;
+    statistic = "Sum";
+    threshold = 10;
+    alarm_description = "Alert when Synapse logs more than 10 errors in 5 minutes";
+    alarm_actions = [ "\${aws_sns_topic.matrix_alerts.arn}" ];
+    treat_missing_data = "notBreaching";
+
+    tags = {
+      Name = "matrix-synapse-errors-alarm";
+    };
+  };
+}
+```
+
+**View CloudWatch metrics:**
+
+```bash
+# Via AWS CLI
+aws cloudwatch get-metric-statistics \
+  --namespace AWS/EC2 \
+  --metric-name CPUUtilization \
+  --dimensions Name=InstanceId,Value=i-xxxxx \
+  --start-time 2025-01-01T00:00:00Z \
+  --end-time 2025-01-01T23:59:59Z \
+  --period 3600 \
+  --statistics Average
+
+# Or via AWS Console:
+# CloudWatch → Dashboards → Create dashboard → Add widgets
+```
+
+#### Observability Quick Reference
+
+**Metrics Endpoints:**
+
+| Service | Endpoint | Port | What it shows |
+|---------|----------|------|---------------|
+| **Synapse** | `/_synapse/metrics` | 9000 | HTTP requests, events persisted, cache hits, DB queries |
+| **Node Exporter** | `/metrics` | 9100 | CPU, memory, disk, network, systemd units |
+| **PostgreSQL** | `/metrics` | 9187 | DB connections, queries, table sizes, replication lag |
+| **Prometheus** | UI | 9090 | Time-series database and query interface |
+| **Grafana** | UI | 3000 | Dashboards and visualizations |
+
+**Key Synapse Metrics to Watch:**
+
+```promql
+# HTTP request rate
+rate(synapse_http_server_requests_total[5m])
+
+# Event persistence rate
+rate(synapse_storage_events_persisted_total[5m])
+
+# Database query time (95th percentile)
+histogram_quantile(0.95, rate(synapse_storage_schedule_time_bucket[5m]))
+
+# Federation send queue size
+synapse_federation_send_queue_presence_changed_size
+
+# Cache hit rate
+rate(synapse_util_caches_cache_hits[5m]) / (rate(synapse_util_caches_cache_hits[5m]) + rate(synapse_util_caches_cache_misses[5m]))
+
+# Active users (daily)
+synapse_admin_mau:current
+
+# Background jobs queue length
+synapse_background_process_in_flight_count
+```
+
+**Alerting Rules (Prometheus):**
+
+Create `/etc/prometheus/alert.rules.yml`:
+
+```yaml
+groups:
+  - name: synapse
+    interval: 30s
+    rules:
+      - alert: SynapseDown
+        expr: up{job="synapse"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Synapse is down"
+          description: "Synapse has been down for more than 5 minutes."
+
+      - alert: HighDatabaseLoad
+        expr: rate(synapse_storage_schedule_time_sum[5m]) / rate(synapse_storage_schedule_time_count[5m]) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High database query time"
+          description: "Database queries are taking >500ms on average."
+
+      - alert: HighMemoryUsage
+        expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage"
+          description: "Memory usage is above 90%."
+
+      - alert: DiskAlmostFull
+        expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) < 0.15
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk almost full"
+          description: "Disk usage is above 85%."
+```
+
+**Update Prometheus config to load rules:**
+
+```nix
+services.prometheus = {
+  enable = true;
+  # ... existing config ...
+
+  ruleFiles = [
+    /etc/prometheus/alert.rules.yml
+  ];
+};
+```
+
+#### Logging Best Practices
+
+**Synapse logging configuration:**
+
+```nix
+# hosts/ec2-matrix.nix
+services.matrix-synapse = {
+  # ... existing settings ...
+
+  extraConfigFiles = [
+    # Logging configuration
+    (pkgs.writeText "synapse-logging.yaml" ''
+      version: 1
+      formatters:
+        precise:
+          format: '%(asctime)s - %(name)s - %(lineno)d - %(levelname)s - %(request)s - %(message)s'
+      handlers:
+        file:
+          class: logging.handlers.RotatingFileHandler
+          formatter: precise
+          filename: /var/log/matrix-synapse/homeserver.log
+          maxBytes: 104857600  # 100MB
+          backupCount: 10
+          encoding: utf8
+        console:
+          class: logging.StreamHandler
+          formatter: precise
+      loggers:
+        synapse:
+          level: INFO
+        synapse.storage.SQL:
+          level: WARNING  # Reduce SQL query logging
+      root:
+        level: INFO
+        handlers: [file, console]
+    '')
+  ];
+};
+```
+
+**View aggregated logs:**
+
+```bash
+# Synapse logs
+sudo journalctl -u matrix-synapse -f --since "10 minutes ago"
+
+# All Matrix-related services
+sudo journalctl -f _SYSTEMD_UNIT=matrix-synapse.service _SYSTEMD_UNIT=nginx.service _SYSTEMD_UNIT=postgresql.service
+
+# Search for errors
+sudo journalctl -u matrix-synapse --grep=ERROR --since today
+
+# Export logs to file
+sudo journalctl -u matrix-synapse --since "2025-01-01" --until "2025-01-02" > synapse.log
+```
+
+#### Complete Observability Stack
+
+**Summary of what you'll have:**
+
+✅ **Prometheus** - Time-series metrics database (CPU, memory, disk, Synapse metrics)
+✅ **Grafana** - Visual dashboards with official Synapse dashboard
+✅ **Node Exporter** - System-level metrics (CPU, disk, network)
+✅ **PostgreSQL Exporter** - Database performance metrics
+✅ **CloudWatch Agent** - AWS-native metrics and logs
+✅ **CloudWatch Alarms** - Email/SNS alerts for critical issues
+✅ **Health Checks** - Route 53 monitoring for uptime
+✅ **Log Aggregation** - Centralized logging in CloudWatch
+
+**Cost estimate (AWS CloudWatch):**
+
+| Component | Cost/month |
+|-----------|------------|
+| CloudWatch Logs (2 GB/month) | ~$1.00 |
+| CloudWatch Metrics (custom metrics) | ~$0.30 |
+| CloudWatch Alarms (5 alarms) | ~$0.50 |
+| SNS (email notifications) | ~$0.00 |
+| **Total** | **~$1.80/month** |
+
+Prometheus/Grafana on the EC2 instance are included in your existing compute costs.
 
 ### Health Checks
 

@@ -94,4 +94,9 @@
 
   # Security settings
   security.sudo.wheelNeedsPassword = lib.mkDefault false;
+
+  # Note: For CloudWatch agent support, ensure your IAM instance profile includes:
+  # - CloudWatchAgentServerPolicy (for metrics/logs)
+  # - AmazonSSMManagedInstanceCore (for SSM agent)
+  # These are configured in the Terraform/Terranix infrastructure code.
 }
