@@ -14,7 +14,7 @@
   environment.etc."nix/machines".text = ''
     # EC2 remote builder
     # Format: <host> <platforms> <ssh-key> <max-jobs> <speed-factor> <features> <mandatory> <public-key>
-    ec2-builder x86_64-linux,aarch64-linux /etc/nix/ec2_builder_ed25519 8 1 big-parallel,benchmark,kvm - -
+    ec2-builder x86_64-linux,aarch64-linux /etc/nix/ec2_builder_ed25519 1 1 big-parallel,benchmark,kvm - -
   '';
 
   # Generate SSH config dynamically from SOPS secrets during activation
