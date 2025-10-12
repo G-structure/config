@@ -285,21 +285,6 @@ nix build .#packages.x86_64-linux.ec2-image
 nix build .#packages.aarch64-linux.ec2-image-arm
 ```
 
-### Using the Linux Builder (macOS)
-
-If building from macOS, the Linux builder will handle cross-compilation:
-
-```bash
-# Check builder status first
-ssh -p 31022 -i /etc/nix/builder_ed25519 builder@localhost
-
-# Build the AMI
-nix build .#packages.aarch64-linux.ec2-image-arm
-
-# The resulting AMI will be in ./result/
-ls -la result/
-```
-
 ### Upload AMI to AWS
 
 ```bash

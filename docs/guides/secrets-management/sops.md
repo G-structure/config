@@ -542,6 +542,589 @@ export EDITOR="nano"  # or "code --wait", "emacs", etc.
 EDITOR=nano sops secrets.yaml
 ```
 
+## Remote Deployment Strategies
+
+When deploying to remote servers (EC2, VPS, etc.), your Ledger hardware wallet is physically connected to your laptop, creating a challenge: **How do you decrypt SOPS secrets during remote system builds?**
+
+This section covers four strategies for managing SOPS secrets on remote machines when your Ledger GPG key is only available locally.
+
+### Strategy Comparison
+
+| Strategy | Security | Automation | Complexity | Best For |
+|----------|----------|------------|------------|----------|
+| **Age Keys** | Good | Excellent | Low | Production servers, CI/CD |
+| **Local Build + Deploy** | Excellent | Good | Medium | Security-critical deployments |
+| **GPG Agent Forwarding** | Excellent | Poor | Medium | One-off debugging, manual deployments |
+| **Separate GPG Key** | Good | Excellent | Low | Fully automated CI/CD pipelines |
+
+---
+
+### Option 1: Age Keys (Recommended)
+
+**Concept**: Encrypt secrets with both your Ledger GPG key AND an age key that lives on the remote machine. Your laptop uses the Ledger, the remote server uses its age key.
+
+#### Setup
+
+**1. Generate age key on remote server (or locally for deployment)**
+
+```bash
+# On EC2 instance or locally
+age-keygen -o /etc/sops/age-keys.txt
+
+# Output will show:
+# Public key: age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
+```
+
+**2. Update `.sops.yaml` to use both keys**
+
+```yaml
+# .sops.yaml
+keys:
+  - &ledger_gpg D2A7EC63E350CC488197CB2ED369B07E00FB233E
+  - &ec2_age age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
+
+creation_rules:
+  # All secrets can be decrypted by either key
+  - path_regex: nix/secrets/.*\.(yaml|json)$
+    key_groups:
+      - pgp:
+          - *ledger_gpg
+        age:
+          - *ec2_age
+```
+
+**3. Re-encrypt existing secrets (on laptop with Ledger)**
+
+```bash
+export GNUPGHOME=~/.gnupg-ledger
+sops updatekeys nix/secrets/secrets.yaml
+# Ledger will prompt for confirmation
+```
+
+**4. Configure remote NixOS to use age key**
+
+```nix
+# hosts/ec2-instance.nix or nix/modules/cloud/ec2-base.nix
+{
+  sops = {
+    # Point to age key file
+    age.keyFile = "/etc/sops/age-keys.txt";
+
+    # Disable GPG (not available on remote)
+    gnupg.sshKeyPaths = [];
+  };
+
+  # Ensure key file is present
+  environment.etc."sops/age-keys.txt" = {
+    text = "AGE-SECRET-KEY-1..."; # Or manage via another secret mechanism
+    mode = "0400";
+  };
+}
+```
+
+**5. Deploy age key to remote server**
+
+```bash
+# Copy age key to remote (one-time setup)
+scp /etc/sops/age-keys.txt admin@your-server.com:/tmp/
+ssh admin@your-server.com "sudo mkdir -p /etc/sops && sudo mv /tmp/age-keys.txt /etc/sops/ && sudo chmod 400 /etc/sops/age-keys.txt"
+```
+
+#### Pros & Cons
+
+✅ **Pros:**
+- Simple workflow: encrypt on laptop with Ledger, decrypt on server with age
+- Age is designed for this use case (vs GPG's complexity)
+- Fully automated remote deployments
+- Can rotate age keys independently
+
+❌ **Cons:**
+- Age private key stored on remote disk (encrypted at rest by EBS/LVM but readable if server compromised)
+- Requires initial secure transfer of age key to server
+- Two keys to manage (Ledger + age)
+
+#### When to Use
+
+- **Production servers** where automated deployments are critical
+- **CI/CD pipelines** that need to decrypt secrets without human intervention
+- **Multiple environments** (dev/staging/prod) with different age keys per environment
+
+---
+
+### Option 2: Local Build + Deploy Closure (Most Secure)
+
+**Concept**: Build the complete NixOS system on your laptop (with Ledger access), then copy the pre-built system closure to the remote server. No SOPS decryption happens remotely.
+
+#### Workflow
+
+**1. Build system closure locally (using Linux builder on macOS)**
+
+```bash
+# On laptop: Build the full system
+nix build .#nixosConfigurations.ec2-matrix.config.system.build.toplevel \
+  --system x86_64-linux
+
+# SOPS secrets are decrypted during build using Ledger
+# Ledger prompts for confirmation
+# Result contains decrypted secrets baked into /nix/store paths
+```
+
+**2. Copy closure to remote server**
+
+```bash
+# Copy entire closure to remote
+nix copy --to ssh://admin@your-server.com ./result
+
+# Alternative: Use nix-copy-closure
+nix-copy-closure --to admin@your-server.com ./result
+```
+
+**3. Activate on remote server**
+
+```bash
+# SSH to remote
+ssh admin@your-server.com
+
+# Set the system profile to the new closure
+sudo nix-env -p /nix/var/nix/profiles/system --set /nix/store/...-nixos-system-ec2-matrix-24.05
+
+# Activate the new system
+sudo /nix/var/nix/profiles/system/bin/switch-to-configuration switch
+```
+
+#### Automated Deployment Script
+
+```bash
+#!/usr/bin/env bash
+# deploy.sh - Build locally and deploy to remote
+
+set -euo pipefail
+
+HOST="${1:-admin@your-server.com}"
+FLAKE_REF=".#nixosConfigurations.ec2-matrix"
+
+echo "Building system closure locally..."
+nix build "${FLAKE_REF}.config.system.build.toplevel" \
+  --system x86_64-linux \
+  --out-link ./result-remote
+
+echo "Copying closure to ${HOST}..."
+nix copy --to "ssh://${HOST}" ./result-remote
+
+REMOTE_PATH=$(readlink -f ./result-remote)
+
+echo "Activating on remote..."
+ssh "${HOST}" <<EOF
+  sudo nix-env -p /nix/var/nix/profiles/system --set "${REMOTE_PATH}"
+  sudo "${REMOTE_PATH}/bin/switch-to-configuration" switch
+EOF
+
+echo "Deployment complete!"
+```
+
+#### Pros & Cons
+
+✅ **Pros:**
+- **Most secure**: No private keys on remote server
+- Ledger only needed during local build
+- Secrets are in Nix store paths (immutable, versioned)
+- Rollback support (Nix profiles)
+
+❌ **Cons:**
+- Requires working Linux builder on macOS
+- Large bandwidth usage (entire closure, not just diff)
+- Build happens on laptop (slower than native remote build)
+- Need to handle initial system bootstrapping separately
+
+#### When to Use
+
+- **High-security environments** where no private keys can exist on servers
+- **Immutable infrastructure** where servers are rebuilt frequently
+- **Audited deployments** where you need local approval (Ledger confirmation) before deploy
+- **Air-gapped environments** (with sneakernet transfer)
+
+---
+
+### Option 3: GPG Agent Forwarding (Manual Deployments)
+
+**Concept**: Forward your local GPG agent (connected to Ledger) to the remote server over SSH. The remote server uses your local Ledger for decryption.
+
+#### Setup
+
+**1. Configure SSH forwarding on laptop**
+
+```bash
+# ~/.ssh/config
+Host ec2-matrix
+  HostName your-server.com
+  User admin
+
+  # Forward GPG agent sockets
+  RemoteForward /run/user/1000/gnupg/S.gpg-agent $(gpgconf --list-dirs agent-socket)
+  RemoteForward /run/user/1000/gnupg/S.gpg-agent.extra $(gpgconf --list-dirs agent-extra-socket)
+
+  # Allow socket rebinding (required for agent forwarding)
+  StreamLocalBindUnlink yes
+```
+
+**2. Ensure ledger-gpg-agent is running locally**
+
+```bash
+# On laptop
+export GNUPGHOME=~/.gnupg-ledger
+pgrep -f ledger-gpg-agent || \
+  ledger-gpg-agent --homedir ~/.gnupg-ledger --server --verbose &
+```
+
+**3. SSH to remote with agent forwarding**
+
+```bash
+ssh ec2-matrix
+```
+
+**4. Configure remote session to use forwarded agent**
+
+```bash
+# On remote server (after SSH)
+export GNUPGHOME=/run/user/1000/gnupg
+
+# Test GPG access
+gpg --card-status
+# Should show your Ledger card
+
+# Now SOPS can use your remote agent
+sops -d /path/to/secrets.yaml
+# Ledger on your laptop will prompt for confirmation
+```
+
+**5. Remote NixOS build will use forwarded agent**
+
+```bash
+# On remote, rebuild with Ledger access
+sudo -E nixos-rebuild switch --flake .#ec2-matrix
+# Each secret decryption prompts Ledger on your laptop
+```
+
+#### Pros & Cons
+
+✅ **Pros:**
+- **Zero keys on remote**: All operations use local Ledger
+- No additional key management
+- Transparent to SOPS (just works)
+
+❌ **Cons:**
+- **Manual only**: Requires active SSH connection
+- Must respond to Ledger prompts during remote build
+- Not suitable for automation/CI
+- Connection loss = build failure
+- Latency for each GPG operation
+
+#### When to Use
+
+- **One-off debugging** of secret issues on remote servers
+- **Manual security audits** where you want per-operation confirmation
+- **Emergency fixes** when age keys are not set up
+- **Development/testing** of new secret configurations
+
+---
+
+### Option 4: Dedicated Remote GPG Key
+
+**Concept**: Generate a separate GPG key directly on the remote server, add it to `.sops.yaml` alongside your Ledger key. The remote server uses its own key for automation.
+
+#### Setup
+
+**1. Generate GPG key on remote server**
+
+```bash
+# On remote server
+gpg --batch --gen-key <<EOF
+%no-protection
+Key-Type: RSA
+Key-Length: 4096
+Name-Real: EC2 Matrix Server
+Name-Email: matrix@example.com
+Expire-Date: 1y
+EOF
+
+# Export public key
+gpg --armor --export matrix@example.com > ec2-matrix-pubkey.asc
+
+# Get fingerprint
+gpg --fingerprint matrix@example.com
+# Example: 1234 5678 90AB CDEF 1234 5678 90AB CDEF 1234 5678
+```
+
+**2. Copy public key to laptop and import**
+
+```bash
+# On laptop
+scp admin@your-server.com:~/ec2-matrix-pubkey.asc .
+gpg --import ec2-matrix-pubkey.asc
+```
+
+**3. Update `.sops.yaml` with both keys**
+
+```yaml
+# .sops.yaml
+keys:
+  - &ledger_gpg D2A7EC63E350CC488197CB2ED369B07E00FB233E
+  - &ec2_gpg 1234567890ABCDEF1234567890ABCDEF12345678
+
+creation_rules:
+  - path_regex: nix/secrets/.*\.yaml$
+    pgp: >-
+      D2A7EC63E350CC488197CB2ED369B07E00FB233E,
+      1234567890ABCDEF1234567890ABCDEF12345678
+```
+
+**4. Re-encrypt secrets with both keys (on laptop)**
+
+```bash
+export GNUPGHOME=~/.gnupg-ledger
+sops updatekeys nix/secrets/secrets.yaml
+# Secrets now decryptable by either key
+```
+
+**5. Remote builds work automatically**
+
+```bash
+# On remote
+sudo nixos-rebuild switch --flake .#ec2-matrix
+# Uses local GPG key, no Ledger needed
+```
+
+#### Key Rotation Strategy
+
+```bash
+# Set expiration on remote key
+gpg --quick-set-expire <fingerprint> 1y
+
+# Or rotate annually
+gpg --delete-secret-keys matrix@example.com
+gpg --batch --gen-key <config>
+# Update .sops.yaml and sops updatekeys
+```
+
+#### Pros & Cons
+
+✅ **Pros:**
+- Fully automated remote builds
+- Simple to understand (just another GPG key)
+- Works with existing SOPS workflows
+- Can set expiration for regular rotation
+
+❌ **Cons:**
+- **Private key on remote disk** (weakest security of all options)
+- Key management overhead (rotation, backups)
+- If remote compromised, key is exposed
+- No hardware security for remote operations
+
+#### When to Use
+
+- **CI/CD pipelines** where no human can approve (GitHub Actions, GitLab CI)
+- **Automated infrastructure** (Terraform, NixOps)
+- **Low-security secrets** (non-sensitive configs, API keys for dev services)
+- **Rapid prototyping** where security is less critical
+
+---
+
+### Hybrid Approach: Multiple Keys Per Environment
+
+Combine strategies for different secret sensitivity levels:
+
+```yaml
+# .sops.yaml
+keys:
+  - &ledger_gpg D2A7EC63E350CC488197CB2ED369B07E00FB233E
+  - &ec2_age age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
+  - &ci_gpg 1234567890ABCDEF1234567890ABCDEF12345678
+
+creation_rules:
+  # High-security secrets: Ledger only + age for remote
+  - path_regex: nix/secrets/prod/database\.yaml$
+    key_groups:
+      - pgp:
+          - *ledger_gpg
+        age:
+          - *ec2_age
+
+  # Medium-security secrets: Ledger + age + CI
+  - path_regex: nix/secrets/prod/.*\.yaml$
+    key_groups:
+      - pgp:
+          - *ledger_gpg
+          - *ci_gpg
+        age:
+          - *ec2_age
+
+  # Low-security secrets: All keys
+  - path_regex: nix/secrets/dev/.*\.yaml$
+    pgp: >-
+      D2A7EC63E350CC488197CB2ED369B07E00FB233E,
+      1234567890ABCDEF1234567890ABCDEF12345678
+    age:
+      - *ec2_age
+```
+
+**Benefits:**
+- High-security secrets require Ledger (local build + deploy)
+- Medium-security secrets can be deployed by CI
+- Low-security dev secrets fully automated
+
+---
+
+### Decision Matrix
+
+**Choose Age Keys if:**
+- You need automated deployments
+- Security requirements are moderate to high
+- You're comfortable with age key management
+- You want the simplest remote setup
+
+**Choose Local Build + Deploy if:**
+- Security is paramount (no keys on remote)
+- You have a working Linux builder
+- Deployment frequency is low to medium
+- You want immutable deployments
+
+**Choose GPG Forwarding if:**
+- You're doing one-off manual deployments
+- You want zero keys on remote
+- You can monitor Ledger prompts during build
+- This is temporary/debugging
+
+**Choose Dedicated GPG Key if:**
+- Fully automated CI/CD is required
+- You cannot have any local build step
+- Security requirements are lower
+- You're willing to manage key rotation
+
+---
+
+### Example: Matrix Server on EC2 with Age Keys
+
+Based on the Matrix deployment in `docs/future/matrix.md`, here's a complete age-based setup:
+
+**1. Generate age key locally (for deployment)**
+
+```bash
+age-keygen -o matrix-age-key.txt
+# Public key: age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
+```
+
+**2. Update `.sops.yaml`**
+
+```yaml
+keys:
+  - &ledger D2A7EC63E350CC488197CB2ED369B07E00FB233E
+  - &matrix_age age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p
+
+creation_rules:
+  - path_regex: nix/secrets/matrix-.*\.yaml$
+    key_groups:
+      - pgp:
+          - *ledger
+        age:
+          - *matrix_age
+  - path_regex: nix/secrets/turn-.*
+    key_groups:
+      - pgp:
+          - *ledger
+        age:
+          - *matrix_age
+```
+
+**3. Create and encrypt Matrix secrets (on laptop with Ledger)**
+
+```bash
+export GNUPGHOME=~/.gnupg-ledger
+
+# Create secrets
+TURN_SECRET=$(openssl rand -base64 48)
+cat > nix/secrets/matrix-registration.yaml <<EOF
+registration_shared_secret: "$(openssl rand -base64 48)"
+EOF
+
+cat > nix/secrets/matrix-turn.yaml <<EOF
+turn_shared_secret: "$TURN_SECRET"
+EOF
+
+echo "$TURN_SECRET" > nix/secrets/turn-secret
+
+# Encrypt with both Ledger and age
+sops -e -i nix/secrets/matrix-registration.yaml
+sops -e -i nix/secrets/matrix-turn.yaml
+sops -e -i nix/secrets/turn-secret
+```
+
+**4. Update Matrix profile for age**
+
+```nix
+# nix/profiles/matrix-server.nix
+{ config, lib, pkgs, ... }:
+{
+  # Use age key on EC2
+  sops.age.keyFile = "/etc/sops/age-keys.txt";
+
+  sops.secrets = {
+    "matrix-registration" = {
+      sopsFile = ../../secrets/matrix-registration.yaml;
+      format = "yaml";
+      owner = "matrix-synapse";
+      mode = "0400";
+    };
+    "matrix-turn" = {
+      sopsFile = ../../secrets/matrix-turn.yaml;
+      format = "yaml";
+      owner = "matrix-synapse";
+      mode = "0400";
+    };
+    "turn-secret" = {
+      sopsFile = ../../secrets/turn-secret;
+      format = "binary";
+      owner = "turnserver";
+      mode = "0400";
+    };
+  };
+}
+```
+
+**5. Deploy age key to EC2**
+
+```bash
+# Copy age key to remote
+scp matrix-age-key.txt admin@matrix.example.com:/tmp/
+
+# Install with correct permissions
+ssh admin@matrix.example.com <<'EOF'
+  sudo mkdir -p /etc/sops
+  sudo mv /tmp/matrix-age-key.txt /etc/sops/age-keys.txt
+  sudo chmod 400 /etc/sops/age-keys.txt
+  sudo chown root:root /etc/sops/age-keys.txt
+EOF
+
+# Securely delete local copy
+shred -u matrix-age-key.txt
+```
+
+**6. Build and deploy (or build on EC2)**
+
+```bash
+# Option A: Build on EC2 directly
+ssh admin@matrix.example.com
+sudo nixos-rebuild switch --flake .#ec2-matrix
+
+# Option B: Build locally and copy
+nix build .#nixosConfigurations.ec2-matrix.config.system.build.toplevel --system x86_64-linux
+nix copy --to ssh://admin@matrix.example.com ./result
+ssh admin@matrix.example.com "sudo nix-env -p /nix/var/nix/profiles/system --set $(readlink ./result) && sudo $(readlink ./result)/bin/switch-to-configuration switch"
+```
+
+Now your Matrix server can decrypt secrets using the age key, while you manage them locally with your Ledger.
+
+---
+
 ## Best Practices
 
 ### Secret Organization
