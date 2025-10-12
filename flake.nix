@@ -210,6 +210,7 @@
             modules = [
               ./nix/modules/cloud/ec2-base.nix
               ./hosts/ec2-instance.nix
+              { virtualisation.diskSize = 8192; }
             ];
           };
 
@@ -232,6 +233,7 @@
             modules = [
               ./nix/modules/cloud/ec2-base.nix
               ./hosts/ec2-instance.nix
+              { virtualisation.diskSize = 8192; }
             ];
           };
         };

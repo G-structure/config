@@ -3,7 +3,7 @@
 
 {
   terraform = {
-    required_version = ">= 1.8.0";
+    required_version = ">= 1.10.0";
     required_providers = {
       google = {
         source = "hashicorp/google";
@@ -14,6 +14,7 @@
     backend.gcs = {
       bucket = "wikigen-terraform-state";
       prefix = "terraform/state";
+      # GCS backend doesn't need use_lockfile - it has native locking built-in
     };
   };
 

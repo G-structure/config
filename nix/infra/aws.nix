@@ -3,7 +3,7 @@
 
 {
   terraform = {
-    required_version = ">= 1.8.0";
+    required_version = ">= 1.10.0";
     required_providers = {
       aws = {
         source = "hashicorp/aws";
@@ -16,6 +16,8 @@
       key = "global/terraform.tfstate";
       region = "us-west-2";
       encrypt = true;
+      # Use native S3 locking (Terraform 1.10+) - no DynamoDB needed
+      use_lockfile = true;
     };
   };
 
