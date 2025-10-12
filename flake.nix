@@ -153,8 +153,9 @@
               # Darwin-specific modules
               ./nix/modules/darwin/homebrew.nix
               ./nix/modules/darwin/colima.nix
-              ./nix/modules/darwin/linux-builder.nix
-              ./nix/modules/darwin/docker-builder.nix
+              # ./nix/modules/darwin/linux-builder.nix
+              # ./nix/modules/darwin/docker-builder.nix
+              ./nix/modules/darwin/ec2-builder.nix
 
               # Profiles
               ./nix/profiles/cloud-cli.nix

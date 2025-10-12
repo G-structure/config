@@ -90,13 +90,13 @@ full-rebuild:
     sudo darwin-rebuild switch --flake .#wikigen-mac
     sudo launchctl kickstart -k system/systems.determinate.nix-daemon
     @echo "🚀 Restarting services with fresh builder VM..."
-    -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-aarch64
-    -launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-x86_64 2>/dev/null || true
+    #-launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-aarch64
+    #-launchctl kickstart -k gui/$(id -u)/org.nixos.nix-linux-builder-x86_64 2>/dev/null || true
     -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-gpg-agent
     -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ledger-ssh-agent
     -launchctl kickstart -k gui/$(id -u)/org.nix-community.home.gpg-agent
     -launchctl kickstart -k gui/$(id -u)/org.nixos.colima
-    -docker-builder start
+    #-docker-builder start
 
 # Check builder status (separate VMs for aarch64 and x86_64)
 check-builder:
