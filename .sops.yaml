@@ -1,18 +1,27 @@
-# SOPS Configuration for Ledger GPG Key
+# SOPS Configuration for Ledger GPG Key + AWS KMS
 #
-# This configures SOPS to use your Ledger hardware wallet for encryption/decryption.
-# Your GPG key is stored on the Ledger device and never exposed to the computer.
+# This configures SOPS to use:
+# 1. Ledger GPG key for local development (macOS)
+# 2. AWS KMS for EC2 instances (auto-decryption via IAM roles)
 #
-# Key: D2A7EC63E350CC488197CB2ED369B07E00FB233E
+# Ledger GPG Key: D2A7EC63E350CC488197CB2ED369B07E00FB233E
 # Identity: Luc Chartier <luc@distorted.media>
+#
+# AWS KMS Key: Add ARN after deploying infrastructure with:
+#   nix build .#tf-aws-builder && cd result && terraform output kms_key_arn
 
 creation_rules:
   # Default rule for all secret files
+  # Uses both Ledger GPG (for local editing) and KMS (for EC2 auto-decryption)
   - path_regex: .*\.(yaml|json|env|ini)$
     pgp: >-
       D2A7EC63E350CC488197CB2ED369B07E00FB233E
+    # Uncomment and add KMS ARN after deploying:
+    # kms: "arn:aws:kms:us-west-2:ACCOUNT_ID:key/KEY_ID"
 
   # Secrets in nix/secrets/ directory
   - path_regex: nix/secrets/.*\.yaml$
     pgp: >-
       D2A7EC63E350CC488197CB2ED369B07E00FB233E
+    # Uncomment and add KMS ARN after deploying:
+    # kms: "arn:aws:kms:us-west-2:ACCOUNT_ID:key/KEY_ID"

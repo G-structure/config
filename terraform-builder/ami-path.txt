@@ -1,0 +1,1 @@
+/nix/store/fdc07xqm1kgxsl9fs97qkam6k8l8g648-nixos-image-amazon-25.11.20251002.dc704e6-x86_64-linux

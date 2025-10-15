@@ -14,6 +14,15 @@
   environment.systemPackages = with pkgs; [
     # AI CLI tools (Claude Code, MCP Inspector, etc.)
     self.packages.aarch64-darwin.ai-clis
+
+    # Java for shadow-cljs (ClojureScript compiler)
+    jdk21
+
+    # Clojure tools
+    clojure
+    clj-kondo
+    babashka
+    nodejs
   ];
 
   # Enable Colima container runtime

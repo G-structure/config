@@ -2,21 +2,16 @@
 # Enhanced configuration for EC2 deployments
 { config, pkgs, lib, ... }:
 {
-  # EC2 image requirements are handled by nixos-generators format = "amazon"
-  # No need to import amazon-image.nix here
-
   # EC2-specific boot settings
+  # Note: nixos-generators "amazon" format handles most boot/filesystem config
+  # We only add non-conflicting overrides here
   boot = {
-    growPartition = true;
-    kernelParams = [ "console=ttyS0" ];
-    loader.timeout = lib.mkDefault 10;
+    kernelParams = lib.mkDefault [ "console=ttyS0" ];
+    loader.timeout = lib.mkDefault 1;
   };
 
-  fileSystems."/" = {
-    device = "/dev/disk/by-label/nixos";
-    fsType = "ext4";
-    autoResize = true;
-  };
+  # Fix fstab permissions for AWS import (see: https://github.com/NixOS/nixpkgs/issues/71770)
+  environment.etc.fstab.mode = "0644";
 
   # Networking configuration
   networking = {
@@ -83,8 +78,8 @@
   # Automatic garbage collection
   nix.gc = {
     automatic = true;
-    dates = "weekly";
-    options = "--delete-older-than 14d";
+    dates = lib.mkDefault "weekly";
+    options = lib.mkDefault "--delete-older-than 14d";
   };
 
   # Minimal environment for cloud

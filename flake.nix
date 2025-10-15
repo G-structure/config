@@ -214,6 +214,18 @@
             ];
           };
 
+          # AWS EC2 Builder AMI (dedicated Nix builder)
+          ec2-builder-image = inputs.nixos-generators.nixosGenerate {
+            system = "x86_64-linux";
+            format = "amazon";
+            modules = [
+              inputs.sops-nix.nixosModules.sops
+              ./nix/modules/cloud/ec2-base.nix
+              ./hosts/ec2-builder.nix
+              { virtualisation.diskSize = 102400; }  # 100GB for /nix/store
+            ];
+          };
+
           # GCP GCE Image
           gce-image = inputs.nixos-generators.nixosGenerate {
             system = "x86_64-linux";
@@ -253,11 +265,16 @@
         };
 
         # Terraform configurations via Terranix
-        # Build with: nix build .#tf-aws / nix build .#tf-gcp
+        # Build with: nix build .#tf-aws / nix build .#tf-gcp / nix build .#tf-aws-builder
         # Then: cd result && terraform init && terraform apply
         packages.x86_64-linux.tf-aws = terranix.lib.terranixConfiguration {
           system = "x86_64-linux";
           modules = [ ./nix/infra/aws.nix ];
+        };
+
+        packages.x86_64-linux.tf-aws-builder = terranix.lib.terranixConfiguration {
+          system = "x86_64-linux";
+          modules = [ ./nix/infra/aws-builder.nix ];
         };
 
         packages.x86_64-linux.tf-gcp = terranix.lib.terranixConfiguration {
@@ -268,6 +285,11 @@
         packages.aarch64-darwin.tf-aws = terranix.lib.terranixConfiguration {
           system = "aarch64-darwin";
           modules = [ ./nix/infra/aws.nix ];
+        };
+
+        packages.aarch64-darwin.tf-aws-builder = terranix.lib.terranixConfiguration {
+          system = "aarch64-darwin";
+          modules = [ ./nix/infra/aws-builder.nix ];
         };
 
         packages.aarch64-darwin.tf-gcp = terranix.lib.terranixConfiguration {
