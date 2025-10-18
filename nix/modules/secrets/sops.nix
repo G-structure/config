@@ -13,6 +13,10 @@ in
 
     # Explicitly disable SSH key paths (we use GPG only)
     gnupg.sshKeyPaths = [];
+    age.sshKeyPaths = [];
+
+    # Explicitly disable age key file (we use GPG only)
+    age.keyFile = lib.mkForce null;
 
     # Default secrets file (can be overridden per secret)
     defaultSopsFile = ../../secrets/secrets.yaml;
