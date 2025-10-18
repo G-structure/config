@@ -1,0 +1,96 @@
+{
+  "output": {
+    "flashbotsx_assume_role_command": {
+      "description": "Command for flashbotsx to assume the role",
+      "value": "aws sts assume-role --role-arn ${aws_iam_role.flashbotsx_s3_creator.arn} --role-session-name flashbotsx-session --external-id <EXTERNAL_ID>"
+    },
+    "flashbotsx_bucket_prefix": {
+      "description": "Allowed S3 bucket prefix for flashbotsx",
+      "value": "${var.flashbotsx_bucket_prefix}"
+    },
+    "flashbotsx_role_arn": {
+      "description": "ARN of the cross-account role for flashbotsx",
+      "value": "${aws_iam_role.flashbotsx_s3_creator.arn}"
+    }
+  },
+  "provider": {
+    "aws": {
+      "default_tags": {
+        "tags": {
+          "Environment": "production",
+          "Layer": "services",
+          "ManagedBy": "terraform",
+          "Owner": "wikigen"
+        }
+      },
+      "region": "us-west-2"
+    }
+  },
+  "resource": {
+    "aws_iam_policy": {
+      "flashbotsx_s3_policy": {
+        "description": "Restricted S3 access for flashbotsx buckets",
+        "name": "FlashbotsXS3Policy",
+        "policy": "{\"Statement\":[{\"Action\":[\"s3:CreateBucket\"],\"Condition\":{\"StringEquals\":{\"s3:locationconstraint\":\"${var.allowed_region}\",\"s3:x-amz-object-ownership\":\"BucketOwnerEnforced\"}},\"Effect\":\"Allow\",\"Resource\":\"arn:aws:s3:::${var.flashbotsx_bucket_prefix}*\",\"Sid\":\"AllowCreateNamedBucketsInRegionWithBOE\"},{\"Action\":[\"s3:PutBucketOwnershipControls\",\"s3:PutBucketPublicAccessBlock\",\"s3:PutBucketVersioning\",\"s3:PutBucketEncryption\",\"s3:PutBucketTagging\"],\"Effect\":\"Allow\",\"Resource\":\"arn:aws:s3:::${var.flashbotsx_bucket_prefix}*\",\"Sid\":\"AllowBucketAdminBitsForOwnBuckets\"},{\"Action\":[\"s3:ListBucket\",\"s3:GetBucketLocation\",\"s3:ListBucketMultipartUploads\"],\"Effect\":\"Allow\",\"Resource\":\"arn:aws:s3:::${var.flashbotsx_bucket_prefix}*\",\"Sid\":\"AllowListAndMetaOnOwnBuckets\"},{\"Action\":[\"s3:GetObject\",\"s3:PutObject\",\"s3:DeleteObject\",\"s3:CreateMultipartUpload\",\"s3:UploadPart\",\"s3:ListParts\",\"s3:AbortMultipartUpload\",\"s3:CompleteMultipartUpload\"],\"Effect\":\"Allow\",\"Resource\":\"arn:aws:s3:::${var.flashbotsx_bucket_prefix}*/*\",\"Sid\":\"AllowObjectRWInOwnBuckets\"}],\"Version\":\"2012-10-17\"}"
+      }
+    },
+    "aws_iam_role": {
+      "flashbotsx_s3_creator": {
+        "assume_role_policy": "{\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Condition\":{\"StringEquals\":{\"sts:ExternalId\":\"${var.flashbotsx_external_id}\"}},\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::${var.flashbotsx_account_id}:root\"}}],\"Version\":\"2012-10-17\"}",
+        "description": "Cross-account role for flashbotsx to create and manage S3 buckets",
+        "name": "FlashbotsXS3Creator",
+        "tags": {
+          "Name": "flashbotsx-s3-creator",
+          "Partner": "flashbotsx",
+          "Purpose": "cross-account-s3-access"
+        }
+      }
+    },
+    "aws_iam_role_policy_attachment": {
+      "flashbotsx_attach": {
+        "policy_arn": "${aws_iam_policy.flashbotsx_s3_policy.arn}",
+        "role": "${aws_iam_role.flashbotsx_s3_creator.name}"
+      }
+    }
+  },
+  "terraform": {
+    "backend": {
+      "s3": {
+        "bucket": "wikigen-terraform-state",
+        "encrypt": true,
+        "key": "services/partners/main.tfstate",
+        "region": "us-west-2",
+        "use_lockfile": true
+      }
+    },
+    "required_providers": {
+      "aws": {
+        "source": "hashicorp/aws",
+        "version": "~> 5.0"
+      }
+    },
+    "required_version": ">= 1.10.0"
+  },
+  "variable": {
+    "allowed_region": {
+      "default": "us-west-2",
+      "description": "AWS region where flashbotsx can create buckets",
+      "type": "string"
+    },
+    "flashbotsx_account_id": {
+      "default": "545009857598",
+      "description": "AWS account ID of flashbotsx organization",
+      "type": "string"
+    },
+    "flashbotsx_bucket_prefix": {
+      "default": "partner-flashbotsx-",
+      "description": "Allowed S3 bucket name prefix for flashbotsx",
+      "type": "string"
+    },
+    "flashbotsx_external_id": {
+      "description": "External ID for cross-account assume role (prevents confused deputy attacks)",
+      "sensitive": true,
+      "type": "string"
+    }
+  }
+}

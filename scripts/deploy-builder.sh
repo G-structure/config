@@ -39,6 +39,9 @@ TERRAFORM_STATE_BUCKET="${TERRAFORM_STATE_BUCKET:-wikigen-terraform-state}"
 # Allow skipping build/upload if S3_VHD_KEY is set
 S3_VHD_KEY="${S3_VHD_KEY:-}"
 
+# Control AMI rebuild (set REBUILD_AMI=1 to force rebuild)
+REBUILD_AMI="${REBUILD_AMI:-0}"
+
 # SSH public key for builder access (required)
 BUILDER_SSH_KEY="${BUILDER_SSH_KEY:-}"
 
@@ -612,17 +615,31 @@ main() {
     # Run deployment steps
     check_prerequisites
 
-    # Skip build/upload if S3_VHD_KEY is provided
-    if [ -n "$S3_VHD_KEY" ]; then
-        log_info "Using existing VHD at s3://$S3_BUCKET/$S3_VHD_KEY"
-        echo "$S3_VHD_KEY" > "$TERRAFORM_DIR/s3-key.txt"
-    else
+    # Conditional AMI rebuild logic
+    if [ "$REBUILD_AMI" = "1" ]; then
+        log_info "REBUILD_AMI=1: Forcing AMI rebuild"
         build_ami
         upload_ami
+        setup_vmimport_role
+        import_ami
+    elif [ -n "$S3_VHD_KEY" ]; then
+        log_info "Using existing VHD at s3://$S3_BUCKET/$S3_VHD_KEY"
+        echo "$S3_VHD_KEY" > "$TERRAFORM_DIR/s3-key.txt"
+        setup_vmimport_role
+        import_ami
+    elif [ -f "$TERRAFORM_DIR/ami-id.txt" ]; then
+        local existing_ami=$(cat "$TERRAFORM_DIR/ami-id.txt")
+        log_info "Found existing AMI ID: $existing_ami"
+        log_info "Skipping AMI rebuild (set REBUILD_AMI=1 to force rebuild)"
+        log_info "Proceeding with Terraform deployment..."
+    else
+        log_warning "No existing AMI found, building new AMI..."
+        build_ami
+        upload_ami
+        setup_vmimport_role
+        import_ami
     fi
 
-    setup_vmimport_role
-    import_ami
     generate_terraform
     apply_terraform
     update_sops

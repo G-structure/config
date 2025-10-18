@@ -226,6 +226,18 @@
             ];
           };
 
+          # AWS EC2 Matrix AMI (Matrix homeserver with Synapse)
+          ec2-matrix-image = inputs.nixos-generators.nixosGenerate {
+            system = "x86_64-linux";
+            format = "amazon";
+            modules = [
+              inputs.sops-nix.nixosModules.sops
+              ./nix/modules/cloud/ec2-base.nix
+              ./hosts/ec2-matrix.nix
+              { virtualisation.diskSize = 51200; }  # 50GB for Matrix, PostgreSQL, media
+            ];
+          };
+
           # GCP GCE Image
           gce-image = inputs.nixos-generators.nixosGenerate {
             system = "x86_64-linux";
@@ -265,8 +277,10 @@
         };
 
         # Terraform configurations via Terranix
-        # Build with: nix build .#tf-aws / nix build .#tf-gcp / nix build .#tf-aws-builder
+        # Build with: nix build .#tf-aws-* / nix build .#tf-gcp-*
         # Then: cd result && terraform init && terraform apply
+
+        # Legacy: Original monolithic configurations (kept for backward compatibility)
         packages.x86_64-linux.tf-aws = terranix.lib.terranixConfiguration {
           system = "x86_64-linux";
           modules = [ ./nix/infra/aws.nix ];
@@ -282,6 +296,60 @@
           modules = [ ./nix/infra/gcp.nix ];
         };
 
+        # New modular infrastructure (recommended)
+        # Foundation layer - individual modules
+        packages.x86_64-linux.tf-aws-foundation-network = terranix.lib.terranixConfiguration {
+          system = "x86_64-linux";
+          modules = [ ./nix/infra/aws/foundation/networking.nix ];
+        };
+
+        packages.x86_64-linux.tf-aws-foundation-dns = terranix.lib.terranixConfiguration {
+          system = "x86_64-linux";
+          modules = [ ./nix/infra/aws/foundation/dns.nix ];
+        };
+
+        # Foundation layer - combined (just network; DNS is separate due to separate state)
+        # Note: Deploy network first, then DNS separately if you have a domain
+        packages.x86_64-linux.tf-aws-foundation = terranix.lib.terranixConfiguration {
+          system = "x86_64-linux";
+          modules = [ ./nix/infra/aws/foundation/networking.nix ];
+        };
+
+        # Shared resources - individual modules
+        packages.x86_64-linux.tf-aws-shared-kms = terranix.lib.terranixConfiguration {
+          system = "x86_64-linux";
+          modules = [ ./nix/infra/aws/shared/kms.nix ];
+        };
+
+        packages.x86_64-linux.tf-aws-shared-s3 = terranix.lib.terranixConfiguration {
+          system = "x86_64-linux";
+          modules = [ ./nix/infra/aws/shared/s3-artifacts.nix ];
+        };
+
+        # Shared resources - combined (just KMS; S3 is separate due to separate state)
+        # Note: Deploy KMS first, then S3 separately if needed
+        packages.x86_64-linux.tf-aws-shared = terranix.lib.terranixConfiguration {
+          system = "x86_64-linux";
+          modules = [ ./nix/infra/aws/shared/kms.nix ];
+        };
+
+        # Service stacks (composition modules)
+        packages.x86_64-linux.tf-aws-builder-stack = terranix.lib.terranixConfiguration {
+          system = "x86_64-linux";
+          modules = [ ./nix/infra/aws/compositions/builder-stack.nix ];
+        };
+
+        packages.x86_64-linux.tf-aws-matrix-stack = terranix.lib.terranixConfiguration {
+          system = "x86_64-linux";
+          modules = [ ./nix/infra/aws/compositions/matrix-stack.nix ];
+        };
+
+        packages.x86_64-linux.tf-aws-partners-stack = terranix.lib.terranixConfiguration {
+          system = "x86_64-linux";
+          modules = [ ./nix/infra/aws/compositions/partners-stack.nix ];
+        };
+
+        # macOS (aarch64-darwin) - same configurations
         packages.aarch64-darwin.tf-aws = terranix.lib.terranixConfiguration {
           system = "aarch64-darwin";
           modules = [ ./nix/infra/aws.nix ];
@@ -295,6 +363,56 @@
         packages.aarch64-darwin.tf-gcp = terranix.lib.terranixConfiguration {
           system = "aarch64-darwin";
           modules = [ ./nix/infra/gcp.nix ];
+        };
+
+        # New modular infrastructure (macOS) - individual modules
+        packages.aarch64-darwin.tf-aws-foundation-network = terranix.lib.terranixConfiguration {
+          system = "aarch64-darwin";
+          modules = [ ./nix/infra/aws/foundation/networking.nix ];
+        };
+
+        packages.aarch64-darwin.tf-aws-foundation-dns = terranix.lib.terranixConfiguration {
+          system = "aarch64-darwin";
+          modules = [ ./nix/infra/aws/foundation/dns.nix ];
+        };
+
+        # Foundation layer - combined (just network; DNS is separate due to separate state)
+        # Note: Deploy network first, then DNS separately if you have a domain
+        packages.aarch64-darwin.tf-aws-foundation = terranix.lib.terranixConfiguration {
+          system = "aarch64-darwin";
+          modules = [ ./nix/infra/aws/foundation/networking.nix ];
+        };
+
+        packages.aarch64-darwin.tf-aws-shared-kms = terranix.lib.terranixConfiguration {
+          system = "aarch64-darwin";
+          modules = [ ./nix/infra/aws/shared/kms.nix ];
+        };
+
+        packages.aarch64-darwin.tf-aws-shared-s3 = terranix.lib.terranixConfiguration {
+          system = "aarch64-darwin";
+          modules = [ ./nix/infra/aws/shared/s3-artifacts.nix ];
+        };
+
+        # Shared resources - combined (just KMS; S3 is separate due to separate state)
+        # Note: Deploy KMS first, then S3 separately if needed
+        packages.aarch64-darwin.tf-aws-shared = terranix.lib.terranixConfiguration {
+          system = "aarch64-darwin";
+          modules = [ ./nix/infra/aws/shared/kms.nix ];
+        };
+
+        packages.aarch64-darwin.tf-aws-builder-stack = terranix.lib.terranixConfiguration {
+          system = "aarch64-darwin";
+          modules = [ ./nix/infra/aws/compositions/builder-stack.nix ];
+        };
+
+        packages.aarch64-darwin.tf-aws-matrix-stack = terranix.lib.terranixConfiguration {
+          system = "aarch64-darwin";
+          modules = [ ./nix/infra/aws/compositions/matrix-stack.nix ];
+        };
+
+        packages.aarch64-darwin.tf-aws-partners-stack = terranix.lib.terranixConfiguration {
+          system = "aarch64-darwin";
+          modules = [ ./nix/infra/aws/compositions/partners-stack.nix ];
         };
 
         # Placeholder for future NixOS configurations

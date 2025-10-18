@@ -2,6 +2,42 @@
 
 Helper scripts for managing the Nix configuration.
 
+## AWS EC2 Builder Deployment
+
+### `deploy-builder.sh` - Deploy NixOS Builder to AWS EC2
+
+Comprehensive end-to-end deployment script that automates:
+1. Build NixOS AMI image (using local Linux builder)
+2. Upload VHD to S3 and import as snapshot
+3. Register AMI from snapshot
+4. Generate and apply Terraform configuration
+5. Update SOPS with KMS key
+6. Test connectivity to deployed builder
+
+**Usage:**
+```bash
+# Full deployment with SSH key
+BUILDER_SSH_KEY="ssh-ed25519 AAAA... user@host" ./scripts/deploy-builder.sh
+
+# Skip build, use existing VHD
+S3_VHD_KEY="ami-images/nixos-builder-20251012-021754.vhd" \
+BUILDER_SSH_KEY="ssh-ed25519 AAAA... user@host" \
+./scripts/deploy-builder.sh
+```
+
+**Environment Variables:**
+- `BUILDER_SSH_KEY` - SSH public key for builder access (required)
+- `S3_VHD_KEY` - Skip build/upload, use existing VHD from S3 (optional)
+- `BUILDER_S3_BUCKET` - S3 bucket for AMI images (default: wikigen-artifacts)
+- `TERRAFORM_STATE_BUCKET` - S3 bucket for Terraform state (default: wikigen-terraform-state)
+- `AWS_REGION` - AWS region (default: us-west-2)
+
+**Requirements:**
+- AWS credentials configured (`aws configure`)
+- Local Linux builder running (managed by `nix/modules/darwin/linux-builder.nix`)
+- Terraform installed
+- `jq` installed
+
 ## SOPS Secrets Management
 
 ### `init-sops.sh` - Initialize SOPS from scratch
@@ -44,12 +80,12 @@ Manage individual secrets without manually editing the SOPS file.
 ```
 
 **Requirements:**
-- `yq` (YAML processor): Install with `nix-env -iA nixpkgs.yq-go`
+- `yq` (YAML processor) - automatically available via `nix/modules/secrets/sops.nix`
 - Ledger device connected for encryption/decryption
 
 **Examples:**
 
-Generate SSH keys for Linux builder:
+Generate SSH keys for builder:
 ```bash
 # Generate ed25519 key pair
 ./scripts/sops-secret.sh generate-ssh builder.ssh_key ed25519
@@ -68,7 +104,7 @@ Set AWS credentials:
 Import existing SSH key:
 ```bash
 # Generate key locally first
-ssh-keygen -t ed25519 -f /tmp/builder_ed25519 -N "" -C "nix-darwin-builder"
+ssh-keygen -t ed25519 -f /tmp/builder_ed25519 -N "" -C "nix-builder"
 
 # Import to SOPS
 ./scripts/sops-secret.sh set-file builder.ssh_private /tmp/builder_ed25519
@@ -78,20 +114,26 @@ ssh-keygen -t ed25519 -f /tmp/builder_ed25519 -N "" -C "nix-darwin-builder"
 rm /tmp/builder_ed25519*
 ```
 
-## Other Scripts
+## Building EC2 Images
 
-### Cloud deployment scripts
-- `build-ec2.sh` - Build EC2 AMI
-- `cloud-ops.sh` - Cloud operations helper
-- `setup-remote-builder.sh` - Set up remote Nix builder
+For building EC2 AMI images, use the declarative Nix commands instead of legacy scripts:
 
-### Linux builder scripts
-- `setup-aarch64-builder.sh` - Set up ARM64 Linux builder
-- `fix-remote-builder.sh` - Fix remote builder issues
-- `stop-remote-builder.sh` - Stop remote builder VM
+```bash
+# Build EC2 AMI image (uses local Linux builder automatically)
+nix build .#packages.x86_64-linux.ec2-builder-image
+
+# Build Terraform configuration
+nix build .#tf-aws-builder
+
+# List all available cloud builds
+nix flake show
+```
+
+The local Linux builder is fully managed by `nix/modules/darwin/linux-builder.nix` and runs automatically via launchd on macOS.
 
 ## Notes
 
 - All scripts assume you're running from the repository root
 - SOPS scripts require Ledger confirmation (~10 seconds timeout)
 - Always commit encrypted secrets files to git, never plaintext
+- Legacy build scripts removed - use declarative `nix build` commands instead

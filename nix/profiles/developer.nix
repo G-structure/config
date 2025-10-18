@@ -12,5 +12,8 @@
 
     # Build tools
     just
+
+    # Python tools
+    uv
   ];
 }
