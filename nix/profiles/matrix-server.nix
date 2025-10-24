@@ -2,23 +2,32 @@
 # Production Matrix (Synapse) with PostgreSQL, nginx, ACME, and coturn
 { config, lib, pkgs, ... }:
 
-let
-  # Domain configuration - can be overridden in host config
-  domain = config.services.matrix-synapse.settings.server_name or "example.com";
-  synapseHost = "matrix.${domain}";
-  turnHost = "turn.${domain}";
-  acmeEmail = "admin@${domain}";
-  baseUrl = "https://${synapseHost}";
-
-  # JSON bodies for .well-known delegation
-  wellKnownClient = builtins.toJSON {
-    "m.homeserver".base_url = baseUrl;
-  };
-  wellKnownServer = builtins.toJSON {
-    "m.server" = "${synapseHost}:443";
-  };
-in
 {
+  # Options for configuring the Matrix domain
+  options = {
+    services.matrix.domain = lib.mkOption {
+      type = lib.types.str;
+      default = "example.com";
+      description = "Base domain for Matrix server (user IDs will be @user:domain)";
+    };
+  };
+
+  config = let
+    domain = config.services.matrix.domain;
+    synapseHost = "matrix.${domain}";
+    turnHost = "turn.${domain}";
+    acmeEmail = "admin@${domain}";
+    baseUrl = "https://${synapseHost}";
+
+    # JSON bodies for .well-known delegation
+    wellKnownClient = builtins.toJSON {
+      "m.homeserver".base_url = baseUrl;
+    };
+    wellKnownServer = builtins.toJSON {
+      "m.server" = "${synapseHost}:443";
+    };
+  in
+  {
   # TLS / ACME configuration
   security.acme = {
     acceptTerms = true;
@@ -174,4 +183,5 @@ in
     matrix-synapse  # Includes register_new_matrix_user command
     postgresql
   ];
+  };
 }

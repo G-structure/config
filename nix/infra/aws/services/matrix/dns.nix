@@ -12,12 +12,14 @@
 
     matrix_zone_id = {
       type = "string";
-      description = "Route 53 hosted zone ID for the domain";
+      description = "Route 53 hosted zone ID for the domain (leave empty to skip DNS)";
+      default = "";
     };
   };
 
   # A record for matrix.${domain}
   resource.aws_route53_record.matrix = {
+    count = "\${var.matrix_zone_id != \"\" ? 1 : 0}";
     zone_id = "\${var.matrix_zone_id}";
     name = "matrix.\${var.matrix_domain}";
     type = "A";
@@ -27,6 +29,7 @@
 
   # A record for turn.${domain}
   resource.aws_route53_record.turn = {
+    count = "\${var.matrix_zone_id != \"\" ? 1 : 0}";
     zone_id = "\${var.matrix_zone_id}";
     name = "turn.\${var.matrix_domain}";
     type = "A";

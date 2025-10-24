@@ -1,0 +1,51 @@
+Apply complete! Resources: 2 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+matrix_fqdn = "matrix.wikigen.me"
+matrix_iam_role_arn = "arn:aws:iam::174919262823:role/matrix-server-role"
+matrix_instance_id = "i-027f2e3c78947a48c"
+matrix_instance_profile_name = "matrix-server-profile"
+matrix_private_ip = "10.0.1.37"
+matrix_public_ip = "44.233.183.104"
+matrix_security_group_id = "sg-0822a60791a9087ab"
+turn_fqdn = "turn.wikigen.me"
+✓ Infrastructure deployed
+✓ Matrix Server IP: 44.233.183.104
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Deployment Complete!
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+\033[0;32m✓ Matrix Homeserver Deployed Successfully!\033[0m
+
+\033[0;34mServer Information:\033[0m
+  Public IP:       44.233.183.104
+  Domain:          matrix.wikigen.me
+  TURN Domain:     turn.wikigen.me
+  Federation:      https://wikigen.me (via .well-known)
+
+\033[0;34mNext Steps:\033[0m
+  1. Update DNS records (if not using Terraform DNS module):
+     matrix.wikigen.me → 44.233.183.104
+     turn.wikigen.me   → 44.233.183.104
+     wikigen.me        → 44.233.183.104 (for .well-known)
+
+  2. SSH to server and verify services:
+     ssh admin@44.233.183.104
+     systemctl status matrix-synapse nginx coturn postgresql
+
+  3. Create admin user:
+     sudo -u matrix-synapse register_new_matrix_user \
+       -c /etc/matrix-synapse/homeserver.yaml -u admin -a
+
+  4. Test federation:
+     https://federationtester.matrix.org/
+
+  5. Configure Element Web or other clients
+
+\033[1;33mImportant:\033[0m
+  - Services may take 2-3 minutes to fully start after boot
+  - Ensure SOPS secrets are properly deployed (matrix needs them)
+  - TURN ports (3478, 5349, 49152-65535 UDP) must be open for voice/video

@@ -1,8 +1,14 @@
 # WikiGen's MacBook Pro configuration
-{ config, pkgs, self, ... }:
+{ config, pkgs, self, lib, ... }:
 {
   # Set primary user for homebrew and other user-specific options
   system.primaryUser = "wikigen";
+
+  # SOPS secrets for development tools (only if secrets are enabled)
+  sops.secrets."foundry/etherscan_api_key" = lib.mkIf config.sops.enableSecrets {
+    mode = "0600";
+    owner = "wikigen";
+  };
 
   # User configuration
   users.users.wikigen = {

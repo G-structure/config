@@ -33,7 +33,7 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 S3_BUCKET="${BUILDER_S3_BUCKET:-wikigen-artifacts}"
 S3_PREFIX="${BUILDER_S3_PREFIX:-ami-images}"
 AWS_REGION="${AWS_REGION:-us-west-2}"
-TERRAFORM_DIR="$PROJECT_ROOT/terraform-builder"
+TERRAFORM_DIR="$PROJECT_ROOT/terraform/terraform-builder"
 TERRAFORM_STATE_BUCKET="${TERRAFORM_STATE_BUCKET:-wikigen-terraform-state}"
 
 # Allow skipping build/upload if S3_VHD_KEY is set
@@ -439,11 +439,51 @@ apply_terraform() {
     fi
 
     log_info "Initializing Terraform..."
-    if terraform init; then
+
+    # Try regular init first
+    if terraform init 2>&1 | tee /tmp/terraform-init.log; then
         log_success "Terraform initialized"
     else
-        log_error "Terraform initialization failed"
-        exit 1
+        # Check if failure is due to backend configuration change
+        if grep -q "Backend configuration changed" /tmp/terraform-init.log; then
+            log_warning "Backend configuration has changed"
+            echo ""
+            echo "Options:"
+            echo "  1. Reconfigure (keep existing state, use new backend config)"
+            echo "  2. Migrate state (migrate existing state to new backend)"
+            echo "  3. Abort"
+            echo ""
+            read -p "Select option (1/2/3): " backend_option
+
+            case "$backend_option" in
+                1)
+                    log_info "Reconfiguring Terraform backend..."
+                    if terraform init -reconfigure; then
+                        log_success "Terraform reconfigured"
+                    else
+                        log_error "Terraform reconfiguration failed"
+                        exit 1
+                    fi
+                    ;;
+                2)
+                    log_info "Migrating Terraform state..."
+                    if terraform init -migrate-state; then
+                        log_success "Terraform state migrated"
+                    else
+                        log_error "Terraform state migration failed"
+                        exit 1
+                    fi
+                    ;;
+                *)
+                    log_info "Deployment cancelled"
+                    exit 0
+                    ;;
+            esac
+        else
+            log_error "Terraform initialization failed"
+            cat /tmp/terraform-init.log
+            exit 1
+        fi
     fi
 
     log_info "Planning Terraform changes..."

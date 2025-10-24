@@ -143,6 +143,7 @@ in
       "colima"
       "docker"
       "docker-compose"
+      "docker-buildx"  # Docker Buildx plugin for multi-platform builds
     ];
 
     # Create launchd service for Colima lifecycle management

@@ -9,19 +9,26 @@
 #
 # AWS KMS Key: Add ARN after deploying infrastructure with:
 #   nix build .#tf-aws-builder && cd result && terraform output kms_key_arn
+#
+# To add KMS to existing encrypted files after deploying:
+#   1. Uncomment the kms lines below and add your KMS ARN
+#   2. Run: sops updatekeys nix/secrets/builder-secrets.yaml
 
 creation_rules:
   # Default rule for all secret files
-  # Uses both Ledger GPG (for local editing) and KMS (for EC2 auto-decryption)
   - path_regex: .*\.(yaml|json|env|ini)$
     pgp: >-
       D2A7EC63E350CC488197CB2ED369B07E00FB233E
-    # Uncomment and add KMS ARN after deploying:
-    # kms: "arn:aws:kms:us-west-2:ACCOUNT_ID:key/KEY_ID"
 
-  # Secrets in nix/secrets/ directory
+  # Builder secrets - separate rule for KMS-specific configuration
+  # Uses both Ledger GPG (for local editing) and KMS (for EC2 auto-decryption)
+  - path_regex: nix/secrets/builder-secrets\.yaml$
+    pgp: >-
+      D2A7EC63E350CC488197CB2ED369B07E00FB233E
+    # Uncomment and add KMS ARN after deploying infrastructure:
+    kms: "arn:aws:kms:us-west-2:174919262823:key/c96ced34-bcdb-41f8-afc4-de67d60152be"
+
+  # Other secrets in nix/secrets/ directory
   - path_regex: nix/secrets/.*\.yaml$
     pgp: >-
       D2A7EC63E350CC488197CB2ED369B07E00FB233E
-    # Uncomment and add KMS ARN after deploying:
-    # kms: "arn:aws:kms:us-west-2:ACCOUNT_ID:key/KEY_ID"

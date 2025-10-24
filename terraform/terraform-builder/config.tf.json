@@ -1,0 +1,468 @@
+{
+  "data": {
+    "aws_availability_zones": {
+      "available": {
+        "state": "available"
+      }
+    },
+    "aws_caller_identity": {
+      "current": {}
+    },
+    "aws_region": {
+      "current": {}
+    }
+  },
+  "output": {
+    "builder_iam_role_arn": {
+      "description": "IAM role ARN for the builder instance",
+      "value": "${aws_iam_role.builder.arn}"
+    },
+    "builder_instance_id": {
+      "description": "EC2 instance ID of the builder",
+      "value": "${aws_instance.builder.id}"
+    },
+    "builder_private_ip": {
+      "description": "Private IP address of the builder",
+      "value": "${aws_instance.builder.private_ip}"
+    },
+    "builder_public_ip": {
+      "description": "Public IP address of the builder (use this for SSH)",
+      "value": "${aws_eip.builder.public_ip}"
+    },
+    "builder_security_group_id": {
+      "description": "Security group ID for the builder",
+      "value": "${aws_security_group.builder.id}"
+    },
+    "ecr_repository_url": {
+      "description": "URL of the ECR repository",
+      "value": "${aws_ecr_repository.app.repository_url}"
+    },
+    "kms_alias_arn": {
+      "description": "KMS key alias ARN",
+      "value": "${aws_kms_alias.sops_nix_builder.arn}"
+    },
+    "kms_key_arn": {
+      "description": "KMS key ARN for SOPS encryption (use this in .sops.yaml)",
+      "value": "${aws_kms_key.sops_nix_builder.arn}"
+    },
+    "kms_key_id": {
+      "description": "KMS key ID for SOPS encryption",
+      "value": "${aws_kms_key.sops_nix_builder.key_id}"
+    },
+    "public_subnet_ids": {
+      "description": "IDs of public subnets",
+      "value": "${aws_subnet.public[*].id}"
+    },
+    "security_group_id": {
+      "description": "ID of the instance security group",
+      "value": "${aws_security_group.instance.id}"
+    },
+    "vpc_id": {
+      "description": "ID of the VPC",
+      "value": "${aws_vpc.main.id}"
+    }
+  },
+  "provider": {
+    "aws": {
+      "default_tags": {
+        "tags": {
+          "Environment": "production",
+          "ManagedBy": "terraform",
+          "Owner": "wikigen"
+        }
+      },
+      "region": "us-west-2"
+    }
+  },
+  "resource": {
+    "aws_cloudwatch_log_group": {
+      "builder": {
+        "kms_key_id": "${aws_kms_key.sops_nix_builder.arn}",
+        "name": "/aws/ec2/nixos-builder",
+        "retention_in_days": 14,
+        "tags": {
+          "Name": "nixos-builder-logs",
+          "Service": "nix-builder"
+        }
+      }
+    },
+    "aws_ecr_repository": {
+      "app": {
+        "image_scanning_configuration": {
+          "scan_on_push": true
+        },
+        "image_tag_mutability": "MUTABLE",
+        "name": "wikigen/app",
+        "tags": {
+          "Name": "wikigen-app"
+        }
+      }
+    },
+    "aws_eip": {
+      "builder": {
+        "domain": "vpc",
+        "tags": {
+          "Name": "nixos-builder-eip",
+          "Service": "nix-builder"
+        }
+      }
+    },
+    "aws_eip_association": {
+      "builder": {
+        "allocation_id": "${aws_eip.builder.id}",
+        "instance_id": "${aws_instance.builder.id}"
+      }
+    },
+    "aws_iam_instance_profile": {
+      "builder": {
+        "name": "nixos-builder-profile",
+        "role": "${aws_iam_role.builder.name}",
+        "tags": {
+          "Name": "nixos-builder-profile",
+          "Service": "nix-builder"
+        }
+      }
+    },
+    "aws_iam_role": {
+      "builder": {
+        "assume_role_policy": "{\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ec2.amazonaws.com\"}}],\"Version\":\"2012-10-17\"}",
+        "description": "IAM role for NixOS builder EC2 instance",
+        "name": "nixos-builder-role",
+        "tags": {
+          "Name": "nixos-builder-role",
+          "Service": "nix-builder"
+        }
+      }
+    },
+    "aws_iam_role_policy": {
+      "builder_cloudwatch": {
+        "name": "nixos-builder-cloudwatch",
+        "policy": "{\"Statement\":[{\"Action\":[\"logs:CreateLogGroup\",\"logs:CreateLogStream\",\"logs:PutLogEvents\",\"logs:DescribeLogStreams\"],\"Effect\":\"Allow\",\"Resource\":\"arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:/aws/ec2/nixos-builder:*\"}],\"Version\":\"2012-10-17\"}",
+        "role": "${aws_iam_role.builder.id}"
+      },
+      "builder_kms_decrypt": {
+        "name": "nixos-builder-kms-decrypt",
+        "policy": "{\"Statement\":[{\"Action\":[\"kms:Decrypt\",\"kms:DescribeKey\"],\"Effect\":\"Allow\",\"Resource\":\"${aws_kms_key.sops_nix_builder.arn}\"}],\"Version\":\"2012-10-17\"}",
+        "role": "${aws_iam_role.builder.id}"
+      }
+    },
+    "aws_iam_role_policy_attachment": {
+      "builder_ssm": {
+        "policy_arn": "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore",
+        "role": "${aws_iam_role.builder.name}"
+      }
+    },
+    "aws_instance": {
+      "builder": {
+        "ami": "${var.builder_ami_id}",
+        "iam_instance_profile": "${aws_iam_instance_profile.builder.name}",
+        "instance_type": "${var.builder_instance_type}",
+        "key_name": "${aws_key_pair.builder.key_name}",
+        "lifecycle": {
+          "ignore_changes": [
+            "ami"
+          ]
+        },
+        "metadata_options": {
+          "http_endpoint": "enabled",
+          "http_put_response_hop_limit": 1,
+          "http_tokens": "required",
+          "instance_metadata_tags": "enabled"
+        },
+        "monitoring": true,
+        "root_block_device": {
+          "delete_on_termination": true,
+          "encrypted": true,
+          "tags": {
+            "Name": "nixos-builder-root"
+          },
+          "volume_size": "${var.builder_volume_size}",
+          "volume_type": "gp3"
+        },
+        "subnet_id": "${aws_subnet.public[0].id}",
+        "tags": {
+          "Environment": "production",
+          "Name": "nixos-builder",
+          "Service": "nix-builder"
+        },
+        "user_data": "#!/bin/bash\n# This script runs on first boot\necho \"NixOS Builder Instance Starting\" | systemd-cat -t builder-init\n\n# Add SSH key to admin user (temporary until AMI is rebuilt)\nmkdir -p /home/admin/.ssh\necho \"${var.builder_ssh_public_key}\" >> /home/admin/.ssh/authorized_keys\nchown -R admin:users /home/admin/.ssh\nchmod 700 /home/admin/.ssh\nchmod 600 /home/admin/.ssh/authorized_keys\n",
+        "vpc_security_group_ids": [
+          "${aws_security_group.builder.id}"
+        ]
+      }
+    },
+    "aws_internet_gateway": {
+      "main": {
+        "tags": {
+          "Name": "wikigen-igw"
+        },
+        "vpc_id": "${aws_vpc.main.id}"
+      }
+    },
+    "aws_key_pair": {
+      "builder": {
+        "key_name": "nixos-builder-key",
+        "public_key": "${var.builder_ssh_public_key}",
+        "tags": {
+          "Name": "nixos-builder-key",
+          "Service": "nix-builder"
+        }
+      }
+    },
+    "aws_kms_alias": {
+      "sops_nix_builder": {
+        "name": "alias/sops-nix-builder",
+        "target_key_id": "${aws_kms_key.sops_nix_builder.key_id}"
+      }
+    },
+    "aws_kms_key": {
+      "sops_nix_builder": {
+        "customer_master_key_spec": "SYMMETRIC_DEFAULT",
+        "deletion_window_in_days": 10,
+        "description": "KMS key for NixOS builder SOPS secrets",
+        "enable_key_rotation": true,
+        "key_usage": "ENCRYPT_DECRYPT",
+        "policy": "{\"Statement\":[{\"Action\":\"kms:*\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::${data.aws_caller_identity.current.account_id}:root\"},\"Resource\":\"*\",\"Sid\":\"Enable IAM Root Permissions\"},{\"Action\":[\"kms:Decrypt\",\"kms:DescribeKey\"],\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"${aws_iam_role.builder.arn}\"},\"Resource\":\"*\",\"Sid\":\"Allow Builder Instance Role to Decrypt\"},{\"Action\":[\"kms:Encrypt\",\"kms:Decrypt\",\"kms:ReEncrypt*\",\"kms:GenerateDataKey*\",\"kms:CreateGrant\",\"kms:DescribeKey\"],\"Condition\":{\"ArnLike\":{\"kms:EncryptionContext:aws:logs:arn\":\"arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:*\"}},\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"logs.${data.aws_region.current.name}.amazonaws.com\"},\"Resource\":\"*\",\"Sid\":\"Allow CloudWatch Logs\"}],\"Version\":\"2012-10-17\"}",
+        "tags": {
+          "Name": "sops-nix-builder",
+          "Purpose": "SOPS secrets encryption for NixOS builder",
+          "Service": "nix-builder"
+        }
+      }
+    },
+    "aws_route": {
+      "public_internet": {
+        "destination_cidr_block": "0.0.0.0/0",
+        "gateway_id": "${aws_internet_gateway.main.id}",
+        "route_table_id": "${aws_route_table.public.id}"
+      }
+    },
+    "aws_route_table": {
+      "public": {
+        "tags": {
+          "Name": "wikigen-public-rt"
+        },
+        "vpc_id": "${aws_vpc.main.id}"
+      }
+    },
+    "aws_route_table_association": {
+      "public": {
+        "count": "${length(var.public_subnet_cidrs)}",
+        "route_table_id": "${aws_route_table.public.id}",
+        "subnet_id": "${aws_subnet.public[count.index].id}"
+      }
+    },
+    "aws_s3_bucket": {
+      "artifacts": {
+        "bucket": "wikigen-artifacts",
+        "tags": {
+          "Name": "wikigen-artifacts",
+          "Purpose": "Store build artifacts and images"
+        }
+      }
+    },
+    "aws_s3_bucket_versioning": {
+      "artifacts": {
+        "bucket": "${aws_s3_bucket.artifacts.id}",
+        "versioning_configuration": {
+          "status": "Enabled"
+        }
+      }
+    },
+    "aws_security_group": {
+      "builder": {
+        "description": "Security group for NixOS builder instance",
+        "name": "nixos-builder-sg",
+        "tags": {
+          "Name": "nixos-builder-sg",
+          "Service": "nix-builder"
+        },
+        "vpc_id": "${aws_vpc.main.id}"
+      },
+      "instance": {
+        "description": "Security group for EC2 instances",
+        "egress": [
+          {
+            "cidr_blocks": [
+              "0.0.0.0/0"
+            ],
+            "description": "Allow all outbound traffic",
+            "from_port": 0,
+            "ipv6_cidr_blocks": [],
+            "prefix_list_ids": [],
+            "protocol": "-1",
+            "security_groups": [],
+            "self": false,
+            "to_port": 0
+          }
+        ],
+        "ingress": [
+          {
+            "cidr_blocks": [
+              "0.0.0.0/0"
+            ],
+            "description": "SSH access",
+            "from_port": 22,
+            "ipv6_cidr_blocks": [],
+            "prefix_list_ids": [],
+            "protocol": "tcp",
+            "security_groups": [],
+            "self": false,
+            "to_port": 22
+          },
+          {
+            "cidr_blocks": [
+              "0.0.0.0/0"
+            ],
+            "description": "HTTP access",
+            "from_port": 80,
+            "ipv6_cidr_blocks": [],
+            "prefix_list_ids": [],
+            "protocol": "tcp",
+            "security_groups": [],
+            "self": false,
+            "to_port": 80
+          },
+          {
+            "cidr_blocks": [
+              "0.0.0.0/0"
+            ],
+            "description": "HTTPS access",
+            "from_port": 443,
+            "ipv6_cidr_blocks": [],
+            "prefix_list_ids": [],
+            "protocol": "tcp",
+            "security_groups": [],
+            "self": false,
+            "to_port": 443
+          }
+        ],
+        "name": "wikigen-instance-sg",
+        "tags": {
+          "Name": "wikigen-instance-sg"
+        },
+        "vpc_id": "${aws_vpc.main.id}"
+      }
+    },
+    "aws_security_group_rule": {
+      "builder_egress": {
+        "cidr_blocks": [
+          "0.0.0.0/0"
+        ],
+        "description": "Allow all outbound traffic",
+        "from_port": 0,
+        "protocol": "-1",
+        "security_group_id": "${aws_security_group.builder.id}",
+        "to_port": 0,
+        "type": "egress"
+      },
+      "builder_nix_serve_ingress": {
+        "cidr_blocks": "${var.allowed_ssh_cidrs}",
+        "description": "Nix binary cache (nix-serve) access",
+        "from_port": 5000,
+        "protocol": "tcp",
+        "security_group_id": "${aws_security_group.builder.id}",
+        "to_port": 5000,
+        "type": "ingress"
+      },
+      "builder_ssh_ingress": {
+        "cidr_blocks": "${var.allowed_ssh_cidrs}",
+        "description": "SSH access for builder management",
+        "from_port": 22,
+        "protocol": "tcp",
+        "security_group_id": "${aws_security_group.builder.id}",
+        "to_port": 22,
+        "type": "ingress"
+      }
+    },
+    "aws_subnet": {
+      "public": {
+        "availability_zone": "${data.aws_availability_zones.available.names[count.index]}",
+        "cidr_block": "${var.public_subnet_cidrs[count.index]}",
+        "count": "${length(var.public_subnet_cidrs)}",
+        "map_public_ip_on_launch": true,
+        "tags": {
+          "Name": "wikigen-public-subnet-${count.index + 1}",
+          "Type": "public"
+        },
+        "vpc_id": "${aws_vpc.main.id}"
+      }
+    },
+    "aws_vpc": {
+      "main": {
+        "cidr_block": "${var.vpc_cidr}",
+        "enable_dns_hostnames": true,
+        "enable_dns_support": true,
+        "tags": {
+          "Name": "wikigen-vpc"
+        }
+      }
+    }
+  },
+  "terraform": {
+    "backend": {
+      "s3": {
+        "bucket": "wikigen-terraform-state",
+        "encrypt": true,
+        "key": "global/terraform.tfstate",
+        "region": "us-west-2",
+        "use_lockfile": true
+      }
+    },
+    "required_providers": {
+      "aws": {
+        "source": "hashicorp/aws",
+        "version": "~> 5.0"
+      }
+    },
+    "required_version": ">= 1.10.0"
+  },
+  "variable": {
+    "allowed_ssh_cidrs": {
+      "default": [
+        "0.0.0.0/0"
+      ],
+      "description": "CIDR blocks allowed to SSH to the builder",
+      "type": "list(string)"
+    },
+    "builder_ami_id": {
+      "description": "AMI ID for the NixOS builder (build with nix build .#ec2-builder-image)",
+      "type": "string"
+    },
+    "builder_instance_type": {
+      "default": "t3.large",
+      "description": "EC2 instance type for the builder (t3.large = 2 vCPU, 8GB RAM)",
+      "type": "string"
+    },
+    "builder_ssh_public_key": {
+      "description": "SSH public key for accessing the builder",
+      "type": "string"
+    },
+    "builder_volume_size": {
+      "default": 100,
+      "description": "Root volume size in GB (needs space for /nix/store)",
+      "type": "number"
+    },
+    "private_subnet_cidrs": {
+      "default": [
+        "10.0.10.0/24",
+        "10.0.11.0/24"
+      ],
+      "description": "CIDR blocks for private subnets",
+      "type": "list(string)"
+    },
+    "public_subnet_cidrs": {
+      "default": [
+        "10.0.1.0/24",
+        "10.0.2.0/24"
+      ],
+      "description": "CIDR blocks for public subnets",
+      "type": "list(string)"
+    },
+    "vpc_cidr": {
+      "default": "10.0.0.0/16",
+      "description": "CIDR block for VPC",
+      "type": "string"
+    }
+  }
+}

@@ -1,0 +1,362 @@
+{
+  "data": {
+    "aws_caller_identity": {
+      "current": {}
+    },
+    "aws_region": {
+      "current": {}
+    },
+    "terraform_remote_state": {
+      "kms": {
+        "backend": "s3",
+        "config": {
+          "bucket": "wikigen-terraform-state",
+          "key": "shared/kms.tfstate",
+          "region": "us-west-2"
+        }
+      },
+      "network": {
+        "backend": "s3",
+        "config": {
+          "bucket": "wikigen-terraform-state",
+          "key": "foundation/network.tfstate",
+          "region": "us-west-2"
+        }
+      }
+    }
+  },
+  "output": {
+    "matrix_fqdn": {
+      "description": "Fully qualified domain name for Matrix server",
+      "value": "matrix.${var.matrix_domain}"
+    },
+    "matrix_iam_role_arn": {
+      "description": "IAM role ARN for the Matrix instance",
+      "value": "${aws_iam_role.matrix.arn}"
+    },
+    "matrix_instance_id": {
+      "description": "EC2 instance ID of the Matrix server",
+      "value": "${aws_instance.matrix.id}"
+    },
+    "matrix_instance_profile_name": {
+      "description": "Instance profile name for Matrix",
+      "value": "${aws_iam_instance_profile.matrix.name}"
+    },
+    "matrix_private_ip": {
+      "description": "Private IP address of the Matrix server",
+      "value": "${aws_instance.matrix.private_ip}"
+    },
+    "matrix_public_ip": {
+      "description": "Public IP address of the Matrix server",
+      "value": "${aws_eip.matrix.public_ip}"
+    },
+    "matrix_security_group_id": {
+      "description": "Security group ID for Matrix server",
+      "value": "${aws_security_group.matrix.id}"
+    },
+    "turn_fqdn": {
+      "description": "Fully qualified domain name for TURN server",
+      "value": "turn.${var.matrix_domain}"
+    }
+  },
+  "provider": {
+    "aws": {
+      "default_tags": {
+        "tags": {
+          "Environment": "production",
+          "ManagedBy": "terraform",
+          "Owner": "wikigen",
+          "Service": "matrix"
+        }
+      },
+      "region": "us-west-2"
+    }
+  },
+  "resource": {
+    "aws_cloudwatch_log_group": {
+      "matrix": {
+        "kms_key_id": "${data.terraform_remote_state.kms.outputs.kms_key_arn}",
+        "name": "/aws/ec2/matrix-server",
+        "retention_in_days": 30,
+        "tags": {
+          "Name": "matrix-server-logs",
+          "Service": "matrix"
+        }
+      }
+    },
+    "aws_eip": {
+      "matrix": {
+        "domain": "vpc",
+        "tags": {
+          "Name": "matrix-server-eip",
+          "Service": "matrix"
+        }
+      }
+    },
+    "aws_eip_association": {
+      "matrix": {
+        "allocation_id": "${aws_eip.matrix.id}",
+        "instance_id": "${aws_instance.matrix.id}"
+      }
+    },
+    "aws_iam_instance_profile": {
+      "matrix": {
+        "name": "matrix-server-profile",
+        "role": "${aws_iam_role.matrix.name}",
+        "tags": {
+          "Name": "matrix-server-profile",
+          "Service": "matrix"
+        }
+      }
+    },
+    "aws_iam_role": {
+      "matrix": {
+        "assume_role_policy": "{\"Statement\":[{\"Action\":\"sts:AssumeRole\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"ec2.amazonaws.com\"}}],\"Version\":\"2012-10-17\"}",
+        "description": "IAM role for Matrix homeserver EC2 instance",
+        "name": "matrix-server-role",
+        "tags": {
+          "Name": "matrix-server-role",
+          "Service": "matrix"
+        }
+      }
+    },
+    "aws_iam_role_policy": {
+      "matrix_cloudwatch": {
+        "name": "matrix-server-cloudwatch",
+        "policy": "{\"Statement\":[{\"Action\":[\"logs:CreateLogGroup\",\"logs:CreateLogStream\",\"logs:PutLogEvents\",\"logs:DescribeLogStreams\"],\"Effect\":\"Allow\",\"Resource\":\"arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:/aws/ec2/matrix-server:*\"}],\"Version\":\"2012-10-17\"}",
+        "role": "${aws_iam_role.matrix.id}"
+      },
+      "matrix_kms_decrypt": {
+        "name": "matrix-server-kms-decrypt",
+        "policy": "{\"Statement\":[{\"Action\":[\"kms:Decrypt\",\"kms:DescribeKey\"],\"Effect\":\"Allow\",\"Resource\":\"${data.terraform_remote_state.kms.outputs.kms_key_arn}\"}],\"Version\":\"2012-10-17\"}",
+        "role": "${aws_iam_role.matrix.id}"
+      }
+    },
+    "aws_iam_role_policy_attachment": {
+      "matrix_ssm": {
+        "policy_arn": "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore",
+        "role": "${aws_iam_role.matrix.name}"
+      }
+    },
+    "aws_instance": {
+      "matrix": {
+        "ami": "${var.matrix_ami_id}",
+        "iam_instance_profile": "${aws_iam_instance_profile.matrix.name}",
+        "instance_type": "${var.matrix_instance_type}",
+        "key_name": "${var.matrix_ssh_public_key != \"\" ? aws_key_pair.matrix[0].key_name : null}",
+        "lifecycle": {
+          "ignore_changes": [
+            "ami"
+          ]
+        },
+        "metadata_options": {
+          "http_endpoint": "enabled",
+          "http_put_response_hop_limit": 1,
+          "http_tokens": "required",
+          "instance_metadata_tags": "enabled"
+        },
+        "monitoring": true,
+        "root_block_device": {
+          "delete_on_termination": true,
+          "encrypted": true,
+          "tags": {
+            "Name": "matrix-server-root"
+          },
+          "volume_size": "${var.matrix_volume_size}",
+          "volume_type": "gp3"
+        },
+        "subnet_id": "${data.terraform_remote_state.network.outputs.public_subnet_ids[0]}",
+        "tags": {
+          "Environment": "production",
+          "Name": "matrix-homeserver",
+          "Service": "matrix"
+        },
+        "vpc_security_group_ids": [
+          "${aws_security_group.matrix.id}"
+        ]
+      }
+    },
+    "aws_key_pair": {
+      "matrix": {
+        "count": "${var.matrix_ssh_public_key != \"\" ? 1 : 0}",
+        "key_name": "matrix-server-key",
+        "public_key": "${var.matrix_ssh_public_key}",
+        "tags": {
+          "Name": "matrix-server-key",
+          "Service": "matrix"
+        }
+      }
+    },
+    "aws_route53_record": {
+      "matrix": {
+        "count": "${var.matrix_zone_id != \"\" ? 1 : 0}",
+        "name": "matrix.${var.matrix_domain}",
+        "records": [
+          "${aws_eip.matrix.public_ip}"
+        ],
+        "ttl": 300,
+        "type": "A",
+        "zone_id": "${var.matrix_zone_id}"
+      },
+      "turn": {
+        "count": "${var.matrix_zone_id != \"\" ? 1 : 0}",
+        "name": "turn.${var.matrix_domain}",
+        "records": [
+          "${aws_eip.matrix.public_ip}"
+        ],
+        "ttl": 300,
+        "type": "A",
+        "zone_id": "${var.matrix_zone_id}"
+      }
+    },
+    "aws_security_group": {
+      "matrix": {
+        "description": "Security group for Matrix homeserver",
+        "name": "matrix-server-sg",
+        "tags": {
+          "Name": "matrix-server-sg",
+          "Service": "matrix"
+        },
+        "vpc_id": "${data.terraform_remote_state.network.outputs.vpc_id}"
+      }
+    },
+    "aws_security_group_rule": {
+      "matrix_egress": {
+        "cidr_blocks": [
+          "0.0.0.0/0"
+        ],
+        "description": "Allow all outbound traffic",
+        "from_port": 0,
+        "protocol": "-1",
+        "security_group_id": "${aws_security_group.matrix.id}",
+        "to_port": 0,
+        "type": "egress"
+      },
+      "matrix_http": {
+        "cidr_blocks": [
+          "0.0.0.0/0"
+        ],
+        "description": "HTTP for ACME and nginx",
+        "from_port": 80,
+        "protocol": "tcp",
+        "security_group_id": "${aws_security_group.matrix.id}",
+        "to_port": 80,
+        "type": "ingress"
+      },
+      "matrix_https": {
+        "cidr_blocks": [
+          "0.0.0.0/0"
+        ],
+        "description": "HTTPS for Matrix and federation",
+        "from_port": 443,
+        "protocol": "tcp",
+        "security_group_id": "${aws_security_group.matrix.id}",
+        "to_port": 443,
+        "type": "ingress"
+      },
+      "matrix_ssh": {
+        "cidr_blocks": [
+          "0.0.0.0/0"
+        ],
+        "description": "SSH for server administration",
+        "from_port": 22,
+        "protocol": "tcp",
+        "security_group_id": "${aws_security_group.matrix.id}",
+        "to_port": 22,
+        "type": "ingress"
+      },
+      "matrix_turn_relay": {
+        "cidr_blocks": [
+          "0.0.0.0/0"
+        ],
+        "description": "TURN relay ports for WebRTC media",
+        "from_port": 49152,
+        "protocol": "udp",
+        "security_group_id": "${aws_security_group.matrix.id}",
+        "to_port": 65535,
+        "type": "ingress"
+      },
+      "matrix_turn_udp": {
+        "cidr_blocks": [
+          "0.0.0.0/0"
+        ],
+        "description": "TURN UDP for voice/video",
+        "from_port": 3478,
+        "protocol": "udp",
+        "security_group_id": "${aws_security_group.matrix.id}",
+        "to_port": 3478,
+        "type": "ingress"
+      },
+      "matrix_turns_tcp": {
+        "cidr_blocks": [
+          "0.0.0.0/0"
+        ],
+        "description": "TURNS TCP for voice/video",
+        "from_port": 5349,
+        "protocol": "tcp",
+        "security_group_id": "${aws_security_group.matrix.id}",
+        "to_port": 5349,
+        "type": "ingress"
+      },
+      "matrix_turns_udp": {
+        "cidr_blocks": [
+          "0.0.0.0/0"
+        ],
+        "description": "TURNS UDP for voice/video",
+        "from_port": 5349,
+        "protocol": "udp",
+        "security_group_id": "${aws_security_group.matrix.id}",
+        "to_port": 5349,
+        "type": "ingress"
+      }
+    }
+  },
+  "terraform": {
+    "backend": {
+      "s3": {
+        "bucket": "wikigen-terraform-state",
+        "encrypt": true,
+        "key": "services/matrix/main.tfstate",
+        "region": "us-west-2",
+        "use_lockfile": true
+      }
+    },
+    "required_providers": {
+      "aws": {
+        "source": "hashicorp/aws",
+        "version": "~> 5.0"
+      }
+    },
+    "required_version": ">= 1.10.0"
+  },
+  "variable": {
+    "matrix_ami_id": {
+      "description": "AMI ID for Matrix server (build with nix build .#ec2-matrix-image)",
+      "type": "string"
+    },
+    "matrix_domain": {
+      "description": "Primary domain for Matrix (e.g., example.com)",
+      "type": "string"
+    },
+    "matrix_instance_type": {
+      "default": "t3.medium",
+      "description": "EC2 instance type for Matrix (t3.medium = 2 vCPU, 4GB RAM)",
+      "type": "string"
+    },
+    "matrix_ssh_public_key": {
+      "default": "",
+      "description": "SSH public key for accessing the Matrix server",
+      "type": "string"
+    },
+    "matrix_volume_size": {
+      "default": 50,
+      "description": "Root volume size in GB (Matrix, PostgreSQL, media storage)",
+      "type": "number"
+    },
+    "matrix_zone_id": {
+      "default": "",
+      "description": "Route 53 hosted zone ID for the domain (leave empty to skip DNS)",
+      "type": "string"
+    }
+  }
+}

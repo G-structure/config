@@ -15,5 +15,8 @@
 
     # Python tools
     uv
+
+    # Ethereum/blockchain development
+    foundry  # forge, cast, anvil, chisel
   ];
 }

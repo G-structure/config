@@ -17,7 +17,7 @@
   # Matrix domain configuration
   # This should be set via cloud-init or Terraform user data in production
   # For now, using a placeholder that can be overridden
-  services.matrix-synapse.settings.server_name = lib.mkDefault "example.com";
+  services.matrix.domain = lib.mkDefault "example.com";
 
   # Admin user for SSH access and system maintenance
   users.users.admin = {
@@ -26,8 +26,7 @@
     description = "Admin user for Matrix server management";
     extraGroups = [ "wheel" ];
     openssh.authorizedKeys.keys = [
-      # SSH keys should be provided via Terraform or SOPS
-      # "ssh-ed25519 AAAAC3... admin@matrix"
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIBvtbJQ6ut673VPqq9f2CONm2XvZf6xXtoCDTn9wE8U wikigen@wikigens-MacBook-Pro.local"
     ];
   };
 

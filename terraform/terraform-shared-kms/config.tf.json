@@ -1,0 +1,78 @@
+{
+  "data": {
+    "aws_caller_identity": {
+      "current": {}
+    },
+    "aws_region": {
+      "current": {}
+    }
+  },
+  "output": {
+    "kms_alias_arn": {
+      "description": "KMS key alias ARN",
+      "value": "${aws_kms_alias.sops_nix_builder.arn}"
+    },
+    "kms_key_arn": {
+      "description": "KMS key ARN for SOPS encryption (use this in .sops.yaml)",
+      "value": "${aws_kms_key.sops_nix_builder.arn}"
+    },
+    "kms_key_id": {
+      "description": "KMS key ID for SOPS encryption",
+      "value": "${aws_kms_key.sops_nix_builder.key_id}"
+    }
+  },
+  "provider": {
+    "aws": {
+      "default_tags": {
+        "tags": {
+          "Environment": "production",
+          "Layer": "shared",
+          "ManagedBy": "terraform",
+          "Owner": "wikigen"
+        }
+      },
+      "region": "us-west-2"
+    }
+  },
+  "resource": {
+    "aws_kms_alias": {
+      "sops_nix_builder": {
+        "name": "alias/sops-nix-builder",
+        "target_key_id": "${aws_kms_key.sops_nix_builder.key_id}"
+      }
+    },
+    "aws_kms_key": {
+      "sops_nix_builder": {
+        "customer_master_key_spec": "SYMMETRIC_DEFAULT",
+        "deletion_window_in_days": 10,
+        "description": "KMS key for NixOS builder SOPS secrets",
+        "enable_key_rotation": true,
+        "key_usage": "ENCRYPT_DECRYPT",
+        "policy": "{\"Statement\":[{\"Action\":\"kms:*\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::${data.aws_caller_identity.current.account_id}:root\"},\"Resource\":\"*\",\"Sid\":\"Enable IAM Root Permissions\"},{\"Action\":[\"kms:Encrypt\",\"kms:Decrypt\",\"kms:ReEncrypt*\",\"kms:GenerateDataKey*\",\"kms:CreateGrant\",\"kms:DescribeKey\"],\"Condition\":{\"ArnLike\":{\"kms:EncryptionContext:aws:logs:arn\":\"arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:*\"}},\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"logs.${data.aws_region.current.name}.amazonaws.com\"},\"Resource\":\"*\",\"Sid\":\"Allow CloudWatch Logs\"}],\"Version\":\"2012-10-17\"}",
+        "tags": {
+          "Name": "sops-nix-builder",
+          "Purpose": "SOPS secrets encryption for NixOS builder",
+          "Service": "nix-builder"
+        }
+      }
+    }
+  },
+  "terraform": {
+    "backend": {
+      "s3": {
+        "bucket": "wikigen-terraform-state",
+        "encrypt": true,
+        "key": "shared/kms.tfstate",
+        "region": "us-west-2",
+        "use_lockfile": true
+      }
+    },
+    "required_providers": {
+      "aws": {
+        "source": "hashicorp/aws",
+        "version": "~> 5.0"
+      }
+    },
+    "required_version": ">= 1.10.0"
+  }
+}

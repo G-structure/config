@@ -156,6 +156,7 @@
               # ./nix/modules/darwin/linux-builder.nix
               # ./nix/modules/darwin/docker-builder.nix
               ./nix/modules/darwin/ec2-builder.nix
+              # ./nix/modules/darwin/ec2-builder-matrix.nix  # TODO: Add ec2-builder-2/ssh_private_key to secrets
 
               # Profiles
               ./nix/profiles/cloud-cli.nix
@@ -164,6 +165,49 @@
               # SOPS secrets
               ./nix/modules/secrets/sops.nix
               sops-nix.darwinModules.sops
+
+              # Host-specific configuration
+              ./hosts/wikigen-mac.nix
+
+              # Home Manager
+              home-manager.darwinModules.home-manager
+              {
+                home-manager.useGlobalPkgs = true;
+                home-manager.useUserPackages = true;
+                home-manager.backupFileExtension = "backup";
+                home-manager.users.wikigen = import ./home/users/wikigen.nix;
+
+                # Apply overlays for home-manager
+                nixpkgs.overlays = [
+                  (import ./nix/overlays/ledger-ssh-agent.nix)
+                  (import ./nix/overlays/ledger-agent.nix)
+                ];
+              }
+            ];
+            specialArgs = { inherit self; };
+          };
+
+          # No-secrets variant (for quick rebuilds without Ledger)
+          wikigen-mac-no-secrets = darwin.lib.darwinSystem {
+            system = "aarch64-darwin";
+            modules = [
+              # Base modules
+              ./nix/modules/common.nix
+              ./nix/modules/darwin-base.nix
+
+              # Darwin-specific modules
+              ./nix/modules/darwin/homebrew.nix
+              ./nix/modules/darwin/colima.nix
+              ./nix/modules/darwin/ec2-builder.nix
+
+              # Profiles
+              ./nix/profiles/cloud-cli.nix
+              ./nix/profiles/developer.nix
+
+              # SOPS secrets (disabled)
+              ./nix/modules/secrets/sops.nix
+              sops-nix.darwinModules.sops
+              { sops.enableSecrets = false; }
 
               # Host-specific configuration
               ./hosts/wikigen-mac.nix

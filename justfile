@@ -28,6 +28,10 @@ bootstrap:
 rebuild:
     sudo darwin-rebuild switch --flake .#wikigen-mac
 
+# Rebuild without SOPS secrets (preserves existing secrets, doesn't decrypt new ones)
+rebuild-no-secrets:
+    sudo darwin-rebuild switch --flake .#wikigen-mac-no-secrets
+
 # Rebuild and restart all services
 rebuild-restart:
     @just rebuild

@@ -33,22 +33,21 @@
     age.keyFile = lib.mkForce null;
     gnupg.sshKeyPaths = lib.mkForce [];
 
-    # Secrets for builder configuration (optional - can be configured post-deployment)
-    # Uncomment and create builder-secrets.yaml after initial deployment
-    # defaultSopsFile = ../nix/secrets/builder-secrets.yaml;
-    # secrets = {
-    #   "builder/ssh_authorized_keys" = {
-    #     owner = "builder";
-    #     mode = "0600";
-    #     path = "/home/builder/.ssh/authorized_keys";
-    #   };
-    #
-    #   "builder/nix_signing_key" = {
-    #     owner = "root";
-    #     mode = "0600";
-    #     path = "/var/lib/nix-serve/cache-private-key.pem";
-    #   };
-    # };
+    # Secrets for builder configuration
+    defaultSopsFile = ../nix/secrets/builder-secrets.yaml;
+    secrets = {
+      "builder/ssh_authorized_keys" = {
+        owner = "builder";
+        mode = "0600";
+        path = "/home/builder/.ssh/authorized_keys";
+      };
+
+      # "builder/nix_signing_key" = {
+      #   owner = "root";
+      #   mode = "0600";
+      #   path = "/var/lib/nix-serve/cache-private-key.pem";
+      # };
+    };
   };
 
   # Additional builder-specific packages

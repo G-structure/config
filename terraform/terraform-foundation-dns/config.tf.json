@@ -1,0 +1,44 @@
+{
+  "provider": {
+    "aws": {
+      "default_tags": {
+        "tags": {
+          "Environment": "production",
+          "Layer": "foundation",
+          "ManagedBy": "terraform",
+          "Owner": "wikigen"
+        }
+      },
+      "region": "us-west-2"
+    }
+  },
+  "terraform": {
+    "backend": {
+      "s3": {
+        "bucket": "wikigen-terraform-state",
+        "encrypt": true,
+        "key": "foundation/dns.tfstate",
+        "region": "us-west-2",
+        "use_lockfile": true
+      }
+    },
+    "required_providers": {
+      "aws": {
+        "source": "hashicorp/aws",
+        "version": "~> 5.0"
+      }
+    },
+    "required_version": ">= 1.10.0"
+  },
+  "variable": {
+    "enable_dnssec": {
+      "default": false,
+      "description": "Enable DNSSEC signing for the hosted zone",
+      "type": "bool"
+    },
+    "primary_domain": {
+      "description": "Primary domain name (e.g., example.com)",
+      "type": "string"
+    }
+  }
+}
