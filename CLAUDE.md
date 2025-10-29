@@ -111,6 +111,50 @@ sops nix/secrets/my-secret.yaml        # Edit normally
 - First encryption of a new file requires `-e -i` flags
 - Confirm on Ledger within 10 seconds or command times out
 
+### AWS Infrastructure (Terranix)
+
+The repository includes a modular AWS infrastructure setup using Terranix (Terraform in Nix):
+
+**Layered Architecture**:
+```
+Services (builder, matrix, partners)
+    ↓ References via remote state
+Shared Resources (KMS, S3, ECR)
+    ↓ References via remote state
+Foundation (VPC, subnets, DNS)
+```
+
+**Quick Deploy**:
+```bash
+# 1. Deploy foundation (networking)
+nix build .#tf-aws-foundation-network
+cd result && terraform init && terraform apply
+
+# 2. Deploy shared resources (KMS)
+nix build .#tf-aws-shared-kms
+cd result && terraform init && terraform apply
+
+# 3. Deploy a service (builder)
+nix build .#tf-aws-builder-stack
+cd result && terraform init
+echo 'builder_ami_id = "ami-xxxxx"' > terraform.tfvars
+terraform apply
+```
+
+**Available Stacks**:
+- `tf-aws-foundation-network` - VPC, subnets, routing
+- `tf-aws-foundation-dns` - Route 53 hosted zones
+- `tf-aws-shared-kms` - KMS keys for SOPS
+- `tf-aws-shared-s3` - S3 buckets, ECR repositories
+- `tf-aws-builder-stack` - NixOS remote builder EC2 instance
+- `tf-aws-matrix-stack` - Matrix homeserver (Synapse)
+- `tf-aws-partners-stack` - Cross-account IAM roles
+
+**Documentation**:
+- See `docs/guides/infrastructure/aws-infrastructure.md` for complete reference
+- See `docs/guides/infrastructure/extending-infrastructure.md` for adding new services
+- Infrastructure modules: `nix/infra/aws/`
+
 ## Architecture
 
 ### Directory Structure
@@ -260,7 +304,9 @@ Home Manager is integrated at the **system level** (not standalone):
 Comprehensive docs are in `docs/` directory:
 - **Getting Started**: Installation, quickstart, first steps
 - **Architecture**: Design philosophy, structure, Nix concepts
-- **Guides**: Hardware security, secrets management, development, deployment
+- **Guides**: Hardware security, secrets management, development, deployment, **infrastructure**
+  - `docs/guides/infrastructure/aws-infrastructure.md` - Complete AWS infrastructure reference
+  - `docs/guides/infrastructure/extending-infrastructure.md` - Adding and customizing services
 - **Reference**: Module/profile docs, CLI commands, troubleshooting
 
 The docs are also available as a Starlight site in `site/` - built with Astro, accessible via `nix develop .#docs`.

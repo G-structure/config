@@ -14,6 +14,7 @@ Quick reference for common Nix and nix-darwin commands.
 - [Flake Commands](#flake-commands)
 - [Store Operations](#store-operations)
 - [Development](#development)
+- [Infrastructure & Cloud](#infrastructure--cloud)
 - [Troubleshooting](#troubleshooting)
 
 ---
@@ -281,6 +282,114 @@ nix run nixpkgs#hello
 
 # Develop with package
 nix develop
+```
+
+---
+
+## Infrastructure & Cloud
+
+### AWS Infrastructure (Terranix)
+
+```bash
+# Build infrastructure configuration
+nix build .#tf-aws-foundation-network
+nix build .#tf-aws-shared-kms
+nix build .#tf-aws-builder-stack
+nix build .#tf-aws-matrix-stack
+
+# Deploy with Terraform
+cd result
+terraform init
+terraform plan
+terraform apply
+
+# Destroy infrastructure
+terraform destroy
+```
+
+### Cloud Images
+
+```bash
+# Build EC2 AMIs
+nix build .#ec2-image                 # Generic x86_64 AMI
+nix build .#ec2-builder-image         # Builder AMI (100GB)
+nix build .#ec2-matrix-image          # Matrix AMI (50GB)
+nix build .#ec2-image-arm             # ARM64 Graviton AMI
+
+# Build GCE Image
+nix build .#gce-image
+
+# Result location
+ls -lh result/
+```
+
+### AWS CLI (Infrastructure)
+
+```bash
+# Upload AMI to S3
+aws s3 cp result/nixos-*.vhd s3://wikigen-artifacts/amis/
+
+# Import snapshot
+aws ec2 import-snapshot \
+  --description "NixOS Builder" \
+  --disk-container "Format=VHD,UserBucket={S3Bucket=bucket,S3Key=key}"
+
+# Register AMI
+aws ec2 register-image \
+  --name "nixos-builder-$(date +%Y%m%d)" \
+  --architecture x86_64 \
+  --root-device-name /dev/xvda \
+  --block-device-mappings "DeviceName=/dev/xvda,Ebs={SnapshotId=snap-xxxxx}"
+
+# Check builder status
+ssh -p 31022 -i /etc/nix/builder_ed25519 builder@localhost
+
+# Test EC2 builder connection
+ssh ec2-builder hostname
+```
+
+### SOPS (Secrets)
+
+```bash
+# Set GPG home
+export GNUPGHOME=~/.gnupg-ledger
+
+# Edit encrypted secrets
+sops nix/secrets/secrets.yaml
+
+# View decrypted (stdout only)
+sops -d nix/secrets/secrets.yaml
+
+# Create new encrypted file
+sops -e -i nix/secrets/new-secret.yaml
+
+# Re-encrypt all secrets
+sops updatekeys nix/secrets/secrets.yaml
+```
+
+### Container Tools
+
+```bash
+# Start Colima
+colima start --cpu 4 --memory 8 --disk 100
+
+# Check status
+colima status
+
+# Stop Colima
+colima stop
+
+# Docker commands (via Colima)
+docker ps
+docker images
+docker build -t myapp .
+
+# Skopeo (daemonless)
+skopeo copy docker://alpine:latest oci:alpine.tar
+skopeo inspect docker://nixos/nix
+
+# Dive (image exploration)
+dive nixos/nix:latest
 ```
 
 ---

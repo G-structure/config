@@ -67,15 +67,36 @@ Step-by-step guides for specific tasks and features.
 - **[Linux (NixOS)](guides/deployment/nixos.md)** - NixOS deployment (planned)
 - **[Cloud (EC2/GCE)](guides/deployment/cloud.md)** - Cloud deployment (planned)
 
+#### Infrastructure
+- **[Overview](guides/infrastructure/)** - Infrastructure as Code with Terranix
+- **[AWS Infrastructure](guides/infrastructure/aws-infrastructure.md)** - Complete AWS reference
+- **[Extending Infrastructure](guides/infrastructure/extending-infrastructure.md)** - Adding services
+
 ### 📖 [Reference](reference/)
 
 Technical references and quick lookups.
 
+- **[Modules Reference](reference/modules-reference.md)** - Complete base modules documentation ✨
+- **[Profiles Reference](reference/profiles-reference.md)** - All available profiles documented ✨
 - **[Nix Fundamentals](reference/nix-fundamentals.md)** - Hashes, derivations, store explained
-- **[Modules Reference](reference/modules-reference.md)** - All modules documented
-- **[Profiles Reference](reference/profiles-reference.md)** - All profiles documented
 - **[CLI Commands](reference/cli-commands.md)** - Common command reference
 - **[Troubleshooting](reference/troubleshooting.md)** - Common issues and solutions
+
+**✨ New comprehensive references** - Perfect for AI agents and developers to quickly understand what's available
+
+### 🤖 [AI Agent Guide](AI-AGENT-GUIDE.md) ⭐
+
+**Essential reading for AI agents working on this codebase!**
+
+Quick reference covering:
+- File locations and architecture
+- Common patterns and anti-patterns
+- Testing and verification workflows
+- Emergency rollback procedures
+
+**Start here** if you're an AI agent tasked with modifying this configuration.
+
+---
 
 ### 💡 [Examples](examples/)
 
@@ -206,6 +227,7 @@ Config/
 │   ├── profiles/               # Feature profiles
 │   ├── overlays/               # Package overlays
 │   ├── packages/               # Custom packages
+│   ├── infra/                  # Infrastructure as Code (Terranix)
 │   └── secrets/                # Encrypted secrets
 ├── hosts/                      # Host-specific configurations
 ├── home/                       # Home-manager user configs

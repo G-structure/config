@@ -9,9 +9,9 @@ Guide to deploying this configuration on AWS EC2 and GCP GCE.
 
 ## Status
 
-**📋 Planned** - Cloud deployment is designed but not yet fully implemented.
+**✅ Current** - AWS infrastructure is implemented using Terranix. EC2 images and deployment workflows are functional.
 
-This document describes the planned cloud deployment strategy.
+This document describes the cloud deployment capabilities. For detailed AWS infrastructure documentation, see [AWS Infrastructure Guide](../infrastructure/aws-infrastructure.md).
 
 ---
 
@@ -185,86 +185,121 @@ runcmd:
 
 ---
 
-## Terraform Integration (Planned)
+## Terraform Integration
 
-### Using Terranix
+### Using Terranix (Implemented)
 
-```nix
-# terranix/aws-ec2.nix
-{ config, lib, ... }:
-{
-  resource.aws_instance.nixos = {
-    ami = "ami-xxxxx";  # NixOS AMI
-    instance_type = "t3.medium";
+This configuration includes a complete modular AWS infrastructure using Terranix. See the [AWS Infrastructure Guide](../infrastructure/aws-infrastructure.md) for full details.
 
-    user_data = ''
-      #!/bin/bash
-      git clone https://github.com/user/Config.git /etc/nixos
-      nixos-rebuild switch --flake /etc/nixos#ec2-instance
-    '';
-  };
-}
-```
-
-### Deploy with Terraform
+**Quick example - Deploy a NixOS builder**:
 
 ```bash
-# Generate Terraform JSON
-terranix terranix/ > config.tf.json
+# Build the infrastructure configuration
+nix build .#tf-aws-builder-stack
+
+# Navigate to generated terraform
+cd result
+
+# Initialize Terraform
+terraform init
+
+# Create terraform.tfvars with your settings
+cat > terraform.tfvars <<EOF
+builder_ami_id = "ami-xxxxx"
+builder_ssh_public_key = "ssh-ed25519 AAAA..."
+EOF
 
 # Deploy
-terraform init
+terraform plan
 terraform apply
 ```
 
+**Available infrastructure stacks**:
+- `tf-aws-foundation-network` - VPC and networking
+- `tf-aws-shared-kms` - KMS keys for SOPS
+- `tf-aws-builder-stack` - Remote NixOS builder
+- `tf-aws-matrix-stack` - Matrix homeserver
+
+See [AWS Infrastructure Guide](../infrastructure/aws-infrastructure.md) for complete documentation.
+
 ---
 
-## Image Building (Planned)
+## Image Building (Implemented)
 
-### nixos-generators
+### Available Cloud Images
 
+This configuration includes pre-configured cloud images using nixos-generators:
+
+**AWS EC2 Images**:
 ```bash
-# Install nixos-generators
-nix-shell -p nixos-generators
+# Build generic EC2 AMI (x86_64)
+nix build .#ec2-image
 
-# Build AWS AMI
-nixos-generate -f amazon -c ./configuration.nix
+# Build EC2 Builder AMI (dedicated remote builder, 100GB)
+nix build .#ec2-builder-image
 
-# Build GCP image
-nixos-generate -f gce -c ./configuration.nix
+# Build EC2 Matrix AMI (Matrix homeserver with Synapse, 50GB)
+nix build .#ec2-matrix-image
 
-# Build Azure image
-nixos-generate -f azure -c ./configuration.nix
-
-# Build ISO
-nixos-generate -f iso -c ./configuration.nix
+# Build ARM64 EC2 AMI (Graviton)
+nix build .#ec2-image-arm
 ```
 
-### Custom Image Builder
+**GCP GCE Image**:
+```bash
+# Build GCE image
+nix build .#gce-image
+```
+
+### Image Configuration
+
+Images are configured in `flake.nix` using nixos-generators:
 
 ```nix
-# In flake.nix
-outputs = { self, nixpkgs, nixos-generators, ... }: {
-  images = {
-    aws = nixos-generators.nixosGenerate {
-      system = "x86_64-linux";
-      format = "amazon";
-      modules = [
-        ./nix/modules/common.nix
-        ./nix/modules/cloud/ec2-base.nix
-      ];
-    };
-
-    gcp = nixos-generators.nixosGenerate {
-      system = "x86_64-linux";
-      format = "gce";
-      modules = [
-        ./nix/modules/common.nix
-        ./nix/modules/cloud/gce-base.nix
-      ];
-    };
-  };
+# Example: EC2 Builder AMI
+ec2-builder-image = inputs.nixos-generators.nixosGenerate {
+  system = "x86_64-linux";
+  format = "amazon";
+  modules = [
+    inputs.sops-nix.nixosModules.sops
+    ./nix/modules/cloud/ec2-base.nix
+    ./hosts/ec2-builder.nix
+    { virtualisation.diskSize = 102400; }  # 100GB for /nix/store
+  ];
 };
+```
+
+Each image includes:
+- EC2-optimized kernel and boot configuration
+- Cloud-init for initial setup
+- SOPS support for secrets management
+- Appropriate disk sizes for the use case
+
+### Uploading to AWS
+
+After building, upload the AMI to AWS:
+
+```bash
+# Build the image
+nix build .#ec2-builder-image
+
+# Find the VHD file
+ls -lh result/
+
+# Upload to S3
+aws s3 cp result/nixos-*.vhd s3://your-bucket/amis/
+
+# Import as snapshot
+aws ec2 import-snapshot \
+  --description "NixOS Builder $(date +%Y%m%d)" \
+  --disk-container "Format=VHD,UserBucket={S3Bucket=your-bucket,S3Key=amis/nixos-*.vhd}"
+
+# Wait for import to complete, then register as AMI
+aws ec2 register-image \
+  --name "nixos-builder-$(date +%Y%m%d)" \
+  --architecture x86_64 \
+  --root-device-name /dev/xvda \
+  --block-device-mappings "DeviceName=/dev/xvda,Ebs={SnapshotId=snap-xxxxx}"
 ```
 
 ---

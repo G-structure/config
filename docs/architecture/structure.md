@@ -55,7 +55,10 @@ nix/modules/
 ├── darwin-base.nix         # macOS system defaults, state version
 ├── linux-base.nix          # NixOS boot, networking, SSH baseline
 ├── darwin/
-│   └── homebrew.nix        # Homebrew casks and brews
+│   ├── colima.nix          # Colima Docker configuration
+│   ├── homebrew.nix        # Homebrew casks and brews
+│   ├── ec2-builder.nix     # Remote AWS builder integration
+│   └── linux-builder.nix   # Local Linux builder VM
 ├── cloud/
 │   ├── ec2-base.nix        # AWS EC2 boot, cloud-init, SSM
 │   └── gce-base.nix        # GCP GCE boot, guest agent
@@ -348,6 +351,81 @@ git commit -m "Add encrypted secrets"
 ```
 
 References: [SOPS](https://github.com/getsops/sops), [sops-nix](https://github.com/Mic92/sops-nix), [age](https://github.com/FiloSottile/age)
+
+---
+
+### `/nix/infra/` — Infrastructure as Code
+
+**Purpose**: Terraform configurations using Terranix for AWS and GCP infrastructure
+
+```
+nix/infra/
+├── aws/                        # Modular AWS infrastructure
+│   ├── foundation/
+│   │   ├── networking.nix     # VPC, subnets, routing
+│   │   └── dns.nix            # Route 53 hosted zones
+│   ├── shared/
+│   │   ├── kms.nix            # KMS keys for SOPS
+│   │   └── s3-artifacts.nix   # S3 buckets, ECR
+│   ├── services/
+│   │   ├── builder/           # NixOS remote builder service
+│   │   ├── matrix/            # Matrix homeserver service
+│   │   └── cross-account/     # Partner integrations
+│   └── compositions/          # Stack compositions
+│       ├── builder-stack.nix
+│       ├── matrix-stack.nix
+│       └── partners-stack.nix
+├── lib/                       # Helper library
+│   ├── default.nix           # Common functions
+│   └── remote-state.nix      # Remote state references
+├── aws.nix                    # Legacy monolithic AWS config
+├── aws-builder.nix            # Legacy builder config
+└── gcp.nix                    # GCP infrastructure
+```
+
+**Layered Architecture**:
+
+The infrastructure follows a three-tier design:
+- **Foundation**: VPC, networking, DNS (rarely changes)
+- **Shared**: KMS keys, S3 buckets, ECR (shared by services)
+- **Services**: Individual service stacks (builder, matrix, etc.)
+
+**Building Infrastructure**:
+```bash
+# Build foundation networking
+nix build .#tf-aws-foundation-network
+
+# Build a service stack
+nix build .#tf-aws-builder-stack
+
+# Deploy with Terraform
+cd result && terraform init && terraform apply
+```
+
+**Remote State Management**:
+
+Services reference outputs from foundation/shared layers via Terraform remote state:
+```nix
+let
+  remoteState = import ../../../lib/remote-state.nix { inherit lib; };
+in
+{
+  imports = [ remoteState.useFoundationNetwork ];
+
+  # Reference VPC outputs
+  vpc_id = "\${data.terraform_remote_state.network.outputs.vpc_id}";
+}
+```
+
+**Key Features**:
+- Separate Terraform state files per layer (reduced blast radius)
+- KMS-based SOPS encryption for EC2 instances
+- IAM roles with least-privilege policies
+- Security groups with service-specific rules
+- CloudWatch Logs integration
+- Cross-account access patterns
+
+References: [Terranix](https://terranix.org/), [AWS Infrastructure Guide](../guides/infrastructure/aws-infrastructure.md), [Extending Infrastructure](../guides/infrastructure/extending-infrastructure.md)
 
 ---
 

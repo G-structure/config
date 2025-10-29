@@ -45,12 +45,15 @@ You've successfully installed your Nix configuration! This guide covers:
 │   ├── modules/           # System-level configuration
 │   ├── profiles/          # Feature bundles
 │   ├── packages/          # Custom packages
-│   └── overlays/          # Package customizations
+│   ├── overlays/          # Package customizations
+│   ├── infra/             # Infrastructure as Code (Terranix)
+│   └── secrets/           # Encrypted secrets (SOPS)
 ├── hosts/                 # Host-specific configs
 │   └── your-mac.nix       # Your machine
-└── home/                  # User configs
-    └── users/
-        └── yourname.nix   # Your user settings
+├── home/                  # User configs
+│   └── users/
+│       └── yourname.nix   # Your user settings
+└── docs/                  # Documentation
 ```
 
 ### Configuration Layers
@@ -60,9 +63,11 @@ You've successfully installed your Nix configuration! This guide covers:
    - `darwin-base.nix` - macOS-specific settings
 
 2. **Feature Profiles** (`nix/profiles/`)
-   - `cloud-cli.nix` - AWS, GCP, Kubernetes tools
-   - `developer.nix` - Development utilities
-   - `hardware-security.nix` - Ledger, GPG, SSH
+   - `cloud-cli.nix` - AWS, GCP, Kubernetes, Terraform, Skopeo, Dive
+   - `developer.nix` - jq, yq, tree, just, uv, ffmpeg, foundry
+   - `hardware-security.nix` - Ledger, GPG, SSH agents
+   - `nix-builder.nix` - NixOS builder configuration
+   - `matrix-server.nix` - Matrix homeserver (Synapse)
 
 3. **Host Config** (`hosts/your-mac.nix`)
    - Machine-specific settings
@@ -254,9 +259,13 @@ imports = [
 
 ### Available Profiles
 
-- **cloud-cli** - AWS, GCP, Kubernetes, Terraform
-- **developer** - jq, yq, tree, just
-- **hardware-security** - Ledger, GPG, SSH agents
+- **cloud-cli** - AWS, GCP, Kubernetes, Terraform, container tools
+- **developer** - jq, yq, tree, just, uv (Python), ffmpeg, foundry (Ethereum)
+- **hardware-security** - Ledger, GPG, SSH agents (Home Manager module)
+- **nix-builder** - Remote NixOS builder configuration
+- **matrix-server** - Matrix homeserver with Synapse and PostgreSQL
+
+**Note**: For agent reading this - profiles are in `nix/profiles/`. Check actual file contents to see current packages before making claims about what's installed.
 
 ---
 
@@ -504,11 +513,11 @@ darwin-rebuild switch --switch-generation 42
 5. **[Working with Overlays](../guides/development/working-with-overlays.md)** - Customize packages
 6. **[Cloud Deployment](../guides/deployment/cloud.md)** - Deploy to EC2/GCE
 
-### Examples
+### AWS Infrastructure
 
-7. **[Adding New Host](../examples/adding-new-host.md)** - Set up another machine
-8. **[Custom Profile](../examples/creating-custom-profile.md)** - Build feature bundles
-9. **[Multi-User Setup](../examples/multi-user-setup.md)** - Configure for teams
+7. **[AWS Infrastructure](../guides/infrastructure/aws-infrastructure.md)** - Complete AWS setup
+8. **[Extending Infrastructure](../guides/infrastructure/extending-infrastructure.md)** - Add services
+9. **[Builder Deployment](../guides/deployment/builder.md)** - Remote NixOS builder
 
 ---
 
