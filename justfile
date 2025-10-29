@@ -136,3 +136,34 @@ list-services:
     @echo "=== Linux Builders ==="
     @echo "aarch64 builder (port 31022): $(launchctl list | grep -q nix-linux-builder-aarch64 && echo 'running' || echo 'stopped')"
     @echo "x86_64 builder (port 31023):  $(launchctl list | grep -q nix-linux-builder-x86_64 && echo 'running' || echo 'stopped')"
+
+ledger:
+    @just restart-gpg-agent
+    @just restart-ledger-gpg
+    @just restart-ledger-ssh
+
+# Stop Colima and Docker to save battery
+docker-stop:
+    @echo "🛑 Stopping Docker and Colima..."
+    -docker stop $(docker ps -aq) 2>/dev/null || true
+    -/opt/homebrew/bin/colima stop default 2>/dev/null || true
+    -launchctl stop gui/$(id -u)/org.nixos.colima 2>/dev/null || true
+    @echo "✅ Docker and Colima stopped"
+
+# Start Colima and Docker
+docker-start:
+    @echo "🚀 Starting Colima and Docker..."
+    @if /opt/homebrew/bin/colima list 2>&1 | grep -q "Broken"; then \
+        echo "⚠️  Colima instance is broken, recreating..."; \
+        /opt/homebrew/bin/colima delete default --force; \
+    fi
+    launchctl kickstart -k gui/$(id -u)/org.nixos.colima
+    @echo "⏳ Waiting for Docker to be ready (may take 30s)..."
+    @for i in {1..30}; do \
+        if docker info &>/dev/null; then \
+            echo "✅ Colima and Docker started"; \
+            exit 0; \
+        fi; \
+        sleep 1; \
+    done; \
+    echo "⚠️  Docker startup timeout - check logs: tail -f ~/Library/Logs/colima/stderr.log"

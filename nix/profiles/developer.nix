@@ -16,6 +16,9 @@
     # Python tools
     uv
 
+    # Media tools
+    ffmpeg
+
     # Ethereum/blockchain development
     foundry  # forge, cast, anvil, chisel
   ];

@@ -5,6 +5,7 @@
   "description": "Bundle of pinned npm CLIs for AI tools (Claude Code, Codex, OpenCode)",
   "dependencies": {
     "@anthropic-ai/claude-code": "latest",
+    "@openai/codex": "latest",
     "@modelcontextprotocol/inspector": "latest"
   }
 }

@@ -176,6 +176,23 @@ EOF
         # Add any session-wide environment variables here
       };
 
+      # Hooks - Run commands in response to Claude Code events
+      hooks = {
+        # Notification when Claude needs input (requires Zellij)
+        Notification = [
+          {
+            matcher = "*";
+            hooks = [
+              {
+                type = "command";
+                command = "${config.home.homeDirectory}/.local/bin/zellij-notify.sh 'Claude Code' 'Awaiting your input'";
+                timeout = 5;
+              }
+            ];
+          }
+        ];
+      };
+
       # Permissions configuration
       permissions = {
         # Permission mode: "default", "acceptEdits", "plan", "bypassPermissions"

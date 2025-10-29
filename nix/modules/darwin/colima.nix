@@ -156,8 +156,24 @@ in
             # Ensure Colima is available
             export PATH="/opt/homebrew/bin:$PATH"
 
+            # Cleanup function for zombie processes and locks
+            cleanup_colima() {
+              # Kill zombie lima processes
+              pkill -9 -f "limactl usernet" 2>/dev/null || true
+              pkill -9 -f "colima daemon" 2>/dev/null || true
+
+              # Remove stale socket files
+              rm -f "$HOME/.colima/_lima/${cfg.profile}/ha.sock" 2>/dev/null || true
+
+              # Wait for processes to clean up
+              sleep 2
+            }
+
             # Check if instance exists
             if ! /opt/homebrew/bin/colima list 2>&1 | grep -q "${cfg.profile}"; then
+              # Clean up before creating new instance
+              cleanup_colima
+
               # Create new instance with configuration
               /opt/homebrew/bin/colima start ${cfg.profile} \
                 --cpu ${toString cfg.cpu} \
@@ -171,7 +187,25 @@ in
             else
               # Start existing instance
               if ! /opt/homebrew/bin/colima status ${cfg.profile} &>/dev/null; then
-                /opt/homebrew/bin/colima start ${cfg.profile}
+                # Check for disk lock errors in logs
+                if tail -5 "$HOME/.colima/_lima/${cfg.profile}/ha.stderr.log" 2>/dev/null | grep -q "disk.*in use\|attach disk"; then
+                  echo "Detected disk lock, cleaning up and recreating instance..."
+                  cleanup_colima
+                  # Force delete and recreate the instance
+                  /opt/homebrew/bin/colima delete -f ${cfg.profile} 2>/dev/null || true
+                  sleep 2
+                  /opt/homebrew/bin/colima start ${cfg.profile} \
+                    --cpu ${toString cfg.cpu} \
+                    --memory ${toString cfg.memory} \
+                    --disk ${toString cfg.disk} \
+                    --arch ${cfg.arch} \
+                    --runtime ${cfg.runtime} \
+                    --vm-type ${cfg.vmType} \
+                    ${optionalString (!cfg.network.address) "--network-address=false"} \
+                    ${optionalString cfg.kubernetes.enable "--kubernetes --kubernetes-version=${cfg.kubernetes.version}"}
+                else
+                  /opt/homebrew/bin/colima start ${cfg.profile}
+                fi
               fi
             fi
           ''

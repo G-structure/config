@@ -2718,6 +2718,9 @@ claude --debug  # Enable detailed permission logging
 
 When using Claude Code in terminal environments, you can configure hooks to send macOS notifications that bring you back to the exact terminal window, tmux session/pane, or Zellij session/tab/pane where Claude is waiting for input.
 
+**✨ NEW: Production Zellij Implementation Available**
+A complete Zellij notification system is implemented in this config. See [Zellij Notification Implementation](./zellij-notification-implementation.md) for details.
+
 ### Notification Tools for macOS
 
 | Tool | Installation | Features | Best For |
