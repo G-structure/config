@@ -1,0 +1,19 @@
+{
+  "name": "nextjs-sst-template",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Next.js + SST + OpenNext template for AWS deployment",
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "dev": "cd app && pnpm dev",
+    "build": "cd app && pnpm build",
+    "sst:dev": "sst dev",
+    "sst:deploy": "sst deploy --stage prod",
+    "sst:deploy:staging": "sst deploy --stage staging",
+    "sst:remove": "sst remove"
+  },
+  "devDependencies": {
+    "sst": "^3.0.0",
+    "@opennextjs/aws": "^2.0.0"
+  }
+}
