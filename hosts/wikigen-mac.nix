@@ -19,7 +19,8 @@
   # Host-specific packages
   environment.systemPackages = with pkgs; [
     # AI CLI tools (Claude Code, MCP Inspector, etc.)
-    self.packages.aarch64-darwin.ai-clis
+    # TODO: Fix ai-clis package-lock.json issue
+    # self.packages.aarch64-darwin.ai-clis
 
     # Java for shadow-cljs (ClojureScript compiler)
     jdk21

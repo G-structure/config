@@ -40,6 +40,23 @@ Practical guide to adding new services and customizing existing infrastructure.
 
 ---
 
+### [Next.js Deployment](./nextjs-deployment.md)
+
+Complete guide to deploying Next.js applications on AWS using SST and OpenNext.
+
+**Topics Covered**:
+- SST + OpenNext architecture
+- Development workflow with Nix
+- CloudFront + Lambda configuration
+- Environment variables and secrets
+- Deployment stages and CI/CD
+- Performance optimization
+- Monitoring and troubleshooting
+
+**When to Use**: Deploying Next.js apps to AWS, setting up a Vercel-like deployment system, or building serverless web applications.
+
+---
+
 ## Quick Start
 
 ### 1. Understand the Architecture

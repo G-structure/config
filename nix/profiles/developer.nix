@@ -16,6 +16,13 @@
     # Python tools
     uv
 
+    # Go development
+    go           # Go compiler and toolchain
+    gopls        # Go language server
+    golangci-lint  # Go linter
+    delve        # Go debugger
+    gotools      # goimports, guru, etc.
+
     # Media tools
     ffmpeg
 

@@ -90,6 +90,9 @@
           # Starlight documentation setup
           starlightSetup = import ./nix/modules/starlight.nix { inherit pkgs system; };
 
+          # SST + OpenNext shell setup
+          sstShellSetup = import ./nix/modules/sst-shell.nix { inherit pkgs system; };
+
           # Docker images
           dockerImages = import ./nix/packages/docker-images.nix {
             inherit pkgs self system;
@@ -134,10 +137,16 @@
               ]);
               shellHook = starlightSetup.shellHook;
             };
+
+            # SST + OpenNext development shell for Next.js deployments
+            sst = pkgs.mkShell {
+              buildInputs = sstShellSetup.buildInputs;
+              shellHook = sstShellSetup.shellHook;
+            };
           };
 
-          # Apps for documentation
-          apps = starlightSetup.apps;
+          # Apps
+          apps = starlightSetup.apps // sstShellSetup.apps;
         };
 
       flake = {

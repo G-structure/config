@@ -72,6 +72,40 @@ npm run build             # Build static site
 npm run preview           # Preview built site
 ```
 
+### Next.js Deployment (SST + OpenNext)
+
+Deploy Next.js applications to AWS with a Vercel-like experience:
+
+```bash
+# Enter SST development shell (Node 20, pnpm, AWS CLI)
+nix develop .#sst
+
+# Create from template
+cp -r templates/nextjs-sst ~/Projects/my-app
+cd ~/Projects/my-app
+
+# Install dependencies
+pnpm install
+cd app && pnpm install && cd ..
+
+# Configure AWS
+aws configure sso && aws sso login
+
+# Start dev mode (hot reload)
+pnpm sst:dev
+
+# Deploy to AWS
+pnpm sst:deploy              # Production
+pnpm sst:deploy:staging      # Staging
+
+# Remove deployment
+pnpm sst:remove
+```
+
+**Architecture**: CloudFront CDN + Lambda (SSR) + S3 (static assets)
+
+**See**: `docs/guides/infrastructure/nextjs-deployment.md` for complete guide
+
 ### Ledger Hardware Security
 
 ```bash
