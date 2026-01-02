@@ -3,4 +3,7 @@ result-*
 node_modules
 .claude
 *.qcow2
-terraform-builder/.terraform/
+.terraform/
+**/.terraform/
+*.tfstate
+*.tfstate.backup
