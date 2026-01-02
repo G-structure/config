@@ -28,7 +28,8 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # Parse arguments
 STACK="${1:-builder}"
-TERRAFORM_DIR="$PROJECT_ROOT/terraform/terraform-$STACK"
+TERRAFORM_ROOT="$PROJECT_ROOT/terraform"
+TERRAFORM_DIR="$TERRAFORM_ROOT/terraform-$STACK"
 
 # Configuration
 BUILD_AMI="${BUILD_AMI:-0}"

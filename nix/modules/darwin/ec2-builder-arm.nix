@@ -38,9 +38,9 @@ EOF
       echo "EC2 ARM builder SSH config: $EC2_ARM_USER@$EC2_ARM_ADDRESS"
     fi
 
-    # Fix EC2 ARM builder key permissions
+    # Fix EC2 ARM builder key permissions (640 so wheel group can read)
     if [ -f /etc/nix/ec2_builder_arm_ed25519 ]; then
-      chmod 600 /etc/nix/ec2_builder_arm_ed25519
+      chmod 640 /etc/nix/ec2_builder_arm_ed25519
       chown root:wheel /etc/nix/ec2_builder_arm_ed25519
     fi
   '');

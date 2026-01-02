@@ -1,1 +1,1 @@
-/nix/store/ky2p5nwikn7c5rlcl2mjf0wphvsppbrx-nixos-image-amazon-25.11.20251002.dc704e6-x86_64-linux
+/nix/store/x7njarzgr8snvplrngsa8w2ryfc0fn3i-nixos-image-amazon-25.11.20251002.dc704e6-x86_64-linux

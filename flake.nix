@@ -165,6 +165,7 @@
               # ./nix/modules/darwin/linux-builder.nix
               # ./nix/modules/darwin/docker-builder.nix
               ./nix/modules/darwin/ec2-builder.nix
+              # ./nix/modules/darwin/ec2-builder-arm.nix  # Temporarily disabled - bootstrap issue
               # ./nix/modules/darwin/ec2-builder-matrix.nix  # TODO: Add ec2-builder-2/ssh_private_key to secrets
 
               # Profiles
@@ -208,6 +209,7 @@
               ./nix/modules/darwin/homebrew.nix
               ./nix/modules/darwin/colima.nix
               ./nix/modules/darwin/ec2-builder.nix
+              # ./nix/modules/darwin/ec2-builder-arm.nix  # Temporarily disabled - bootstrap issue
 
               # Profiles
               ./nix/profiles/cloud-cli.nix
@@ -288,6 +290,18 @@
               ./nix/modules/cloud/ec2-base.nix
               ./hosts/ec2-matrix.nix
               { virtualisation.diskSize = 51200; }  # 50GB for Matrix, PostgreSQL, media
+            ];
+          };
+
+          # AWS EC2 ARM Builder AMI (dedicated Nix ARM builder - cross-compiled)
+          ec2-builder-arm-image = inputs.nixos-generators.nixosGenerate {
+            system = "aarch64-linux";
+            format = "amazon";
+            modules = [
+              inputs.sops-nix.nixosModules.sops
+              ./nix/modules/cloud/ec2-base.nix
+              ./hosts/ec2-builder-arm.nix
+              { virtualisation.diskSize = 102400; }  # 100GB for /nix/store
             ];
           };
 
@@ -402,6 +416,11 @@
           modules = [ ./nix/infra/aws/compositions/partners-stack.nix ];
         };
 
+        packages.x86_64-linux.tf-aws-builder-arm-stack = terranix.lib.terranixConfiguration {
+          system = "x86_64-linux";
+          modules = [ ./nix/infra/aws/compositions/builder-arm-stack.nix ];
+        };
+
         # macOS (aarch64-darwin) - same configurations
         packages.aarch64-darwin.tf-aws = terranix.lib.terranixConfiguration {
           system = "aarch64-darwin";
@@ -466,6 +485,11 @@
         packages.aarch64-darwin.tf-aws-partners-stack = terranix.lib.terranixConfiguration {
           system = "aarch64-darwin";
           modules = [ ./nix/infra/aws/compositions/partners-stack.nix ];
+        };
+
+        packages.aarch64-darwin.tf-aws-builder-arm-stack = terranix.lib.terranixConfiguration {
+          system = "aarch64-darwin";
+          modules = [ ./nix/infra/aws/compositions/builder-arm-stack.nix ];
         };
 
         # Placeholder for future NixOS configurations

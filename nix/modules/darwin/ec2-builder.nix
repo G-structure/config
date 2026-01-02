@@ -3,7 +3,7 @@
 {
   # SOPS secrets for EC2 builder (only if secrets are enabled)
   sops.secrets."ec2-build/ssh_private_key" = lib.mkIf config.sops.enableSecrets {
-    mode = "0600";
+    mode = "0640";
     path = "/etc/nix/ec2_builder_ed25519";
   };
   sops.secrets."ec2-build/user" = lib.mkIf config.sops.enableSecrets { };
@@ -11,7 +11,7 @@
 
   # Declarative Nix machines file
   environment.etc."nix/machines".text = ''
-    # EC2 remote builder
+    # EC2 remote builder (x86_64 + ARM via cross-compilation)
     # Format: <host> <platforms> <ssh-key> <max-jobs> <speed-factor> <features> <mandatory> <public-key>
     ec2-builder x86_64-linux,aarch64-linux /etc/nix/ec2_builder_ed25519 1 1 big-parallel,benchmark,kvm - -
   '';
@@ -38,9 +38,9 @@ EOF
       echo "EC2 builder SSH config: $EC2_USER@$EC2_ADDRESS"
     fi
 
-    # Fix EC2 builder key permissions
+    # Fix EC2 builder key permissions (640 so wheel group can read)
     if [ -f /etc/nix/ec2_builder_ed25519 ]; then
-      chmod 600 /etc/nix/ec2_builder_ed25519
+      chmod 640 /etc/nix/ec2_builder_ed25519
       chown root:wheel /etc/nix/ec2_builder_ed25519
     fi
   '');

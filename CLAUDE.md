@@ -147,7 +147,7 @@ sops nix/secrets/my-secret.yaml        # Edit normally
 
 ### AWS Infrastructure (Terranix)
 
-The repository includes a modular AWS infrastructure setup using Terranix (Terraform in Nix):
+The repository includes a modular AWS infrastructure setup using Terranix (Terraform in Nix), managed through the unified `infra` CLI tool.
 
 **Layered Architecture**:
 ```
@@ -161,33 +161,34 @@ Foundation (VPC, subnets, DNS)
 **Quick Deploy**:
 ```bash
 # 1. Deploy foundation (networking)
-nix build .#tf-aws-foundation-network
-cd result && terraform init && terraform apply
+./scripts/infra deploy foundation-network
 
 # 2. Deploy shared resources (KMS)
-nix build .#tf-aws-shared-kms
-cd result && terraform init && terraform apply
+./scripts/infra deploy shared-kms
 
 # 3. Deploy a service (builder)
-nix build .#tf-aws-builder-stack
-cd result && terraform init
-echo 'builder_ami_id = "ami-xxxxx"' > terraform.tfvars
-terraform apply
+./scripts/infra ami builder          # Build, upload, import AMI
+./scripts/infra deploy builder       # Deploy infrastructure
 ```
 
 **Available Stacks**:
-- `tf-aws-foundation-network` - VPC, subnets, routing
-- `tf-aws-foundation-dns` - Route 53 hosted zones
-- `tf-aws-shared-kms` - KMS keys for SOPS
-- `tf-aws-shared-s3` - S3 buckets, ECR repositories
-- `tf-aws-builder-stack` - NixOS remote builder EC2 instance
-- `tf-aws-matrix-stack` - Matrix homeserver (Synapse)
-- `tf-aws-partners-stack` - Cross-account IAM roles
+- Foundation: `foundation-network`, `foundation-dns`, `foundation`
+- Shared: `shared-kms`, `shared-s3`, `shared`
+- Services: `builder`, `builder-arm`, `matrix`, `partners`
+
+**Management Commands**:
+```bash
+./scripts/infra list              # List all stacks and status
+./scripts/infra plan <stack>      # Plan infrastructure changes
+./scripts/infra deploy <stack>    # Deploy infrastructure
+./scripts/infra destroy <stack>   # Destroy infrastructure
+```
 
 **Documentation**:
-- See `docs/guides/infrastructure/aws-infrastructure.md` for complete reference
-- See `docs/guides/infrastructure/extending-infrastructure.md` for adding new services
-- Infrastructure modules: `nix/infra/aws/`
+- **Deployment Guide**: `INFRASTRUCTURE-DEPLOYMENT.md` - Complete deployment reference
+- **AWS Infrastructure**: `docs/guides/infrastructure/aws-infrastructure.md`
+- **Extending Infrastructure**: `docs/guides/infrastructure/extending-infrastructure.md`
+- **Infrastructure modules**: `nix/infra/aws/`
 
 ## Architecture
 

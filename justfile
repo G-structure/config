@@ -137,7 +137,8 @@ list-services:
     @echo "aarch64 builder (port 31022): $(launchctl list | grep -q nix-linux-builder-aarch64 && echo 'running' || echo 'stopped')"
     @echo "x86_64 builder (port 31023):  $(launchctl list | grep -q nix-linux-builder-x86_64 && echo 'running' || echo 'stopped')"
 
-ledger:
+# Restart all Ledger-related services (GPG + SSH)
+restart-ledger:
     @just restart-gpg-agent
     @just restart-ledger-gpg
     @just restart-ledger-ssh

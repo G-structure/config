@@ -1,0 +1,886 @@
+#!/usr/bin/env bash
+# Infrastructure Management CLI
+# Unified tool for managing AWS infrastructure deployment with Terranix and NixOS
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+# Configuration
+TERRAFORM_ROOT="$PROJECT_ROOT/terraform"
+S3_BUCKET="${INFRA_S3_BUCKET:-wikigen-artifacts}"
+S3_PREFIX="ami-images"
+AWS_REGION="${AWS_REGION:-us-west-2}"
+
+# Colors
+readonly RED='\033[0;31m'
+readonly GREEN='\033[0;32m'
+readonly YELLOW='\033[1;33m'
+readonly BLUE='\033[0;34m'
+readonly CYAN='\033[0;36m'
+readonly BOLD='\033[1m'
+readonly NC='\033[0m'
+
+# Logging functions
+log_info() { echo -e "${BLUE}ℹ${NC} $*"; }
+log_success() { echo -e "${GREEN}✓${NC} $*"; }
+log_warning() { echo -e "${YELLOW}⚠${NC} $*"; }
+log_error() { echo -e "${RED}✗${NC} $*"; }
+log_section() {
+    echo ""
+    echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+    echo -e "${CYAN}${BOLD}$*${NC}"
+    echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+    echo ""
+}
+
+# Stack configuration mapping
+declare -A STACK_CONFIG=(
+    # Foundation stacks
+    [foundation-network]="tf-aws-foundation-network foundation none"
+    [foundation-dns]="tf-aws-foundation-dns foundation none"
+    [foundation]="tf-aws-foundation foundation none"
+
+    # Shared resource stacks
+    [shared-kms]="tf-aws-shared-kms shared none"
+    [shared-s3]="tf-aws-shared-s3 shared none"
+    [shared]="tf-aws-shared shared none"
+
+    # Service stacks (with AMI support)
+    [builder]="tf-aws-builder-stack services ec2-builder-image"
+    [builder-arm]="tf-aws-builder-arm-stack services ec2-builder-arm-image"
+    [matrix]="tf-aws-matrix-stack services ec2-matrix-image"
+    [partners]="tf-aws-partners-stack services none"
+)
+
+# Get stack configuration
+get_stack_config() {
+    local stack="$1"
+    local field="$2" # terranix_target, category, ami_target
+
+    if [[ ! -v "STACK_CONFIG[$stack]" ]]; then
+        log_error "Unknown stack: $stack"
+        log_info "Run 'infra list' to see available stacks"
+        return 1
+    fi
+
+    local config="${STACK_CONFIG[$stack]}"
+    case "$field" in
+        terranix_target) echo "$config" | cut -d' ' -f1 ;;
+        category) echo "$config" | cut -d' ' -f2 ;;
+        ami_target) echo "$config" | cut -d' ' -f3 ;;
+        *) log_error "Invalid field: $field"; return 1 ;;
+    esac
+}
+
+# Get terraform directory for a stack
+get_terraform_dir() {
+    local stack="$1"
+    echo "$TERRAFORM_ROOT/terraform-$stack"
+}
+
+# Check if stack has AMI support
+stack_has_ami() {
+    local stack="$1"
+    local ami_target
+    ami_target=$(get_stack_config "$stack" ami_target)
+    [[ "$ami_target" != "none" ]]
+}
+
+# Check prerequisites
+check_prerequisites() {
+    local tools=("nix" "aws" "terraform" "jq")
+    local missing=()
+
+    for tool in "${tools[@]}"; do
+        if ! command -v "$tool" &>/dev/null; then
+            missing+=("$tool")
+        fi
+    done
+
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        log_error "Missing required tools: ${missing[*]}"
+        exit 1
+    fi
+
+    # Check AWS credentials
+    if ! aws sts get-caller-identity &>/dev/null; then
+        log_error "AWS credentials not configured"
+        log_info "Run: aws configure sso && aws sso login"
+        exit 1
+    fi
+}
+
+# Build AMI for a stack
+cmd_build() {
+    local stack="${1:-}"
+
+    if [[ -z "$stack" ]]; then
+        log_error "Usage: infra build <stack>"
+        log_info "Available stacks with AMI support: builder, builder-arm, matrix"
+        exit 1
+    fi
+
+    if ! stack_has_ami "$stack"; then
+        log_error "Stack '$stack' does not support AMI building"
+        exit 1
+    fi
+
+    log_section "Building AMI for $stack"
+
+    local ami_target
+    ami_target=$(get_stack_config "$stack" ami_target)
+    local terraform_dir
+    terraform_dir=$(get_terraform_dir "$stack")
+
+    mkdir -p "$terraform_dir"
+
+    log_info "Building $ami_target for x86_64-linux..."
+    log_info "This may take 20-40 minutes depending on binary cache hits..."
+
+    cd "$PROJECT_ROOT"
+
+    if nix build ".#packages.x86_64-linux.$ami_target" --print-out-paths > /tmp/${stack}-ami-path.txt 2>&1; then
+        local ami_path
+        ami_path=$(tail -n1 /tmp/${stack}-ami-path.txt)
+        log_success "AMI built: $ami_path"
+        echo "$ami_path" > "$terraform_dir/ami-path.txt"
+
+        # Show VHD file info
+        local vhd_file
+        vhd_file=$(find "$ami_path" -name "*.vhd" | head -n1)
+        if [[ -n "$vhd_file" ]]; then
+            local size
+            size=$(du -h "$vhd_file" | cut -f1)
+            log_info "VHD file: $vhd_file (size: $size)"
+        fi
+    else
+        log_error "AMI build failed"
+        cat /tmp/${stack}-ami-path.txt
+        exit 1
+    fi
+}
+
+# Upload AMI to S3
+cmd_upload() {
+    local stack="${1:-}"
+
+    if [[ -z "$stack" ]]; then
+        log_error "Usage: infra upload <stack>"
+        exit 1
+    fi
+
+    if ! stack_has_ami "$stack"; then
+        log_error "Stack '$stack' does not support AMI uploading"
+        exit 1
+    fi
+
+    log_section "Uploading AMI for $stack to S3"
+
+    local terraform_dir
+    terraform_dir=$(get_terraform_dir "$stack")
+    local ami_path_file="$terraform_dir/ami-path.txt"
+
+    if [[ ! -f "$ami_path_file" ]]; then
+        log_error "AMI not built. Run: infra build $stack"
+        exit 1
+    fi
+
+    local ami_path
+    ami_path=$(cat "$ami_path_file")
+    local vhd_file
+    vhd_file=$(find "$ami_path" -name "*.vhd" | head -n1)
+
+    if [[ -z "$vhd_file" ]]; then
+        log_error "No VHD file found in $ami_path"
+        exit 1
+    fi
+
+    local timestamp
+    timestamp=$(date +%Y%m%d-%H%M%S)
+    local s3_key="$S3_PREFIX/nixos-${stack}-${timestamp}.vhd"
+    local s3_url="s3://$S3_BUCKET/$s3_key"
+
+    log_info "Uploading to $s3_url..."
+
+    if aws s3 cp "$vhd_file" "$s3_url" --region "$AWS_REGION"; then
+        log_success "Upload complete"
+        echo "$s3_key" > "$terraform_dir/s3-key.txt"
+    else
+        log_error "Upload failed"
+        exit 1
+    fi
+}
+
+# Setup VM Import IAM role
+setup_vmimport_role() {
+    log_info "Checking VM Import service role..."
+
+    if aws iam get-role --role-name vmimport &>/dev/null; then
+        if aws iam get-role-policy --role-name vmimport --policy-name vmimport &>/dev/null; then
+            log_success "VM Import role already configured"
+            return 0
+        fi
+    else
+        log_info "Creating VM Import service role..."
+
+        local trust_policy
+        trust_policy=$(cat <<'EOF'
+{
+   "Version": "2012-10-17",
+   "Statement": [{
+      "Effect": "Allow",
+      "Principal": { "Service": "vmie.amazonaws.com" },
+      "Action": "sts:AssumeRole",
+      "Condition": {
+         "StringEquals": { "sts:Externalid": "vmimport" }
+      }
+   }]
+}
+EOF
+)
+
+        echo "$trust_policy" > /tmp/vmimport-trust-policy.json
+        aws iam create-role --role-name vmimport \
+            --assume-role-policy-document file:///tmp/vmimport-trust-policy.json
+    fi
+
+    # Create/update role policy
+    local role_policy
+    role_policy=$(cat <<EOF
+{
+   "Version": "2012-10-17",
+   "Statement": [
+      {
+         "Effect": "Allow",
+         "Action": ["s3:GetBucketLocation", "s3:GetObject", "s3:ListBucket"],
+         "Resource": ["arn:aws:s3:::${S3_BUCKET}", "arn:aws:s3:::${S3_BUCKET}/*"]
+      },
+      {
+         "Effect": "Allow",
+         "Action": ["ec2:ModifySnapshotAttribute", "ec2:CopySnapshot", "ec2:RegisterImage", "ec2:Describe*"],
+         "Resource": "*"
+      }
+   ]
+}
+EOF
+)
+
+    echo "$role_policy" > /tmp/vmimport-role-policy.json
+    aws iam put-role-policy --role-name vmimport --policy-name vmimport \
+        --policy-document file:///tmp/vmimport-role-policy.json
+
+    log_success "VM Import role configured"
+    log_info "Waiting for IAM propagation (30 seconds)..."
+    sleep 30
+}
+
+# Import AMI from S3 to EC2
+cmd_import() {
+    local stack="${1:-}"
+
+    if [[ -z "$stack" ]]; then
+        log_error "Usage: infra import <stack>"
+        exit 1
+    fi
+
+    if ! stack_has_ami "$stack"; then
+        log_error "Stack '$stack' does not support AMI importing"
+        exit 1
+    fi
+
+    log_section "Importing AMI for $stack from S3"
+
+    local terraform_dir
+    terraform_dir=$(get_terraform_dir "$stack")
+    local s3_key_file="$terraform_dir/s3-key.txt"
+
+    if [[ ! -f "$s3_key_file" ]]; then
+        log_error "AMI not uploaded. Run: infra upload $stack"
+        exit 1
+    fi
+
+    setup_vmimport_role
+
+    local s3_key
+    s3_key=$(cat "$s3_key_file")
+
+    # Create import specification
+    local disk_container
+    disk_container=$(cat <<EOF
+{
+  "Description": "NixOS $stack Snapshot",
+  "Format": "VHD",
+  "UserBucket": {
+    "S3Bucket": "$S3_BUCKET",
+    "S3Key": "$s3_key"
+  }
+}
+EOF
+)
+
+    log_info "Starting snapshot import..."
+    local import_task_id
+    import_task_id=$(echo "$disk_container" | aws ec2 import-snapshot \
+        --region "$AWS_REGION" \
+        --description "NixOS $stack Snapshot" \
+        --disk-container "file:///dev/stdin" \
+        --query 'ImportTaskId' \
+        --output text)
+
+    if [[ -z "$import_task_id" ]]; then
+        log_error "Failed to start snapshot import"
+        exit 1
+    fi
+
+    log_info "Import task ID: $import_task_id"
+    echo "$import_task_id" > "$terraform_dir/import-task-id.txt"
+
+    # Wait for import to complete
+    log_info "Waiting for snapshot import (10-20 minutes)..."
+    local status="" progress=0
+
+    while [[ "$status" != "completed" ]]; do
+        sleep 30
+
+        local import_status
+        import_status=$(aws ec2 describe-import-snapshot-tasks \
+            --region "$AWS_REGION" \
+            --import-task-ids "$import_task_id" \
+            --query 'ImportSnapshotTasks[0]' \
+            --output json)
+
+        status=$(echo "$import_status" | jq -r '.SnapshotTaskDetail.Status')
+        progress=$(echo "$import_status" | jq -r '.SnapshotTaskDetail.Progress // "0"')
+
+        if [[ "$status" == "deleted" || "$status" == "deleting" ]]; then
+            log_error "Snapshot import failed or was cancelled"
+            echo "$import_status" | jq .
+            exit 1
+        fi
+
+        log_info "Progress: ${progress}% (Status: $status)"
+    done
+
+    # Get snapshot ID
+    local snapshot_id
+    snapshot_id=$(aws ec2 describe-import-snapshot-tasks \
+        --region "$AWS_REGION" \
+        --import-task-ids "$import_task_id" \
+        --query 'ImportSnapshotTasks[0].SnapshotTaskDetail.SnapshotId' \
+        --output text)
+
+    log_success "Snapshot imported: $snapshot_id"
+    echo "$snapshot_id" > "$terraform_dir/snapshot-id.txt"
+
+    # Register AMI from snapshot
+    log_info "Registering AMI from snapshot..."
+
+    # Determine architecture
+    local arch="x86_64"
+    if [[ "$stack" == *"arm"* ]]; then
+        arch="arm64"
+    fi
+
+    local ami_id
+    ami_id=$(aws ec2 register-image \
+        --region "$AWS_REGION" \
+        --name "nixos-${stack}-$(date +%Y%m%d-%H%M%S)" \
+        --description "NixOS $stack AMI" \
+        --architecture "$arch" \
+        --root-device-name /dev/xvda \
+        --virtualization-type hvm \
+        --ena-support \
+        --block-device-mappings "[{\"DeviceName\":\"/dev/xvda\",\"Ebs\":{\"SnapshotId\":\"$snapshot_id\",\"VolumeType\":\"gp3\",\"DeleteOnTermination\":true}}]" \
+        --query 'ImageId' \
+        --output text)
+
+    if [[ -z "$ami_id" ]]; then
+        log_error "Failed to register AMI"
+        exit 1
+    fi
+
+    log_success "AMI registered: $ami_id"
+    echo "$ami_id" > "$terraform_dir/ami-id.txt"
+}
+
+# Build, upload, and import AMI (complete workflow)
+cmd_ami() {
+    local stack="${1:-}"
+
+    if [[ -z "$stack" ]]; then
+        log_error "Usage: infra ami <stack>"
+        log_info "This will build, upload, and import the AMI (complete workflow)"
+        exit 1
+    fi
+
+    cmd_build "$stack"
+    cmd_upload "$stack"
+    cmd_import "$stack"
+
+    log_section "AMI Workflow Complete"
+    local terraform_dir
+    terraform_dir=$(get_terraform_dir "$stack")
+    local ami_id
+    ami_id=$(cat "$terraform_dir/ami-id.txt")
+    log_success "AMI ready: $ami_id"
+    log_info "Next: infra deploy $stack"
+}
+
+# Generate Terraform configuration
+cmd_terraform() {
+    local stack="${1:-}"
+
+    if [[ -z "$stack" ]]; then
+        log_error "Usage: infra terraform <stack>"
+        exit 1
+    fi
+
+    log_section "Generating Terraform configuration for $stack"
+
+    local terranix_target
+    terranix_target=$(get_stack_config "$stack" terranix_target)
+    local terraform_dir
+    terraform_dir=$(get_terraform_dir "$stack")
+
+    mkdir -p "$terraform_dir"
+
+    cd "$PROJECT_ROOT"
+
+    log_info "Building Terraform config from Terranix ($terranix_target)..."
+
+    if nix build ".#$terranix_target" --out-link "$terraform_dir/config"; then
+        log_success "Terraform configuration generated"
+
+        # Copy config to terraform directory
+        cd "$terraform_dir"
+        if [[ -L config && -f config ]]; then
+            cp -L config config.tf.json
+        elif [[ -d config ]]; then
+            cp -r config/* .
+        else
+            log_error "Unexpected config format"
+            exit 1
+        fi
+
+        log_success "Terraform files ready in $terraform_dir"
+    else
+        log_error "Failed to generate Terraform configuration"
+        exit 1
+    fi
+}
+
+# Initialize Terraform backend
+cmd_init() {
+    local stack="${1:-}"
+    local reconfigure="${2:-}"
+
+    if [[ -z "$stack" ]]; then
+        log_error "Usage: infra init <stack> [--reconfigure|--migrate-state]"
+        exit 1
+    fi
+
+    local terraform_dir
+    terraform_dir=$(get_terraform_dir "$stack")
+
+    if [[ ! -f "$terraform_dir/config.tf.json" ]]; then
+        log_warning "Terraform config not generated. Running: infra terraform $stack"
+        cmd_terraform "$stack"
+    fi
+
+    cd "$terraform_dir"
+
+    log_info "Initializing Terraform..."
+
+    local init_args=()
+    if [[ "$reconfigure" == "--reconfigure" ]]; then
+        init_args+=("-reconfigure")
+    elif [[ "$reconfigure" == "--migrate-state" ]]; then
+        init_args+=("-migrate-state")
+    fi
+
+    if terraform init "${init_args[@]}"; then
+        log_success "Terraform initialized"
+    else
+        log_error "Terraform initialization failed"
+        exit 1
+    fi
+}
+
+# Plan Terraform changes
+cmd_plan() {
+    local stack="${1:-}"
+
+    if [[ -z "$stack" ]]; then
+        log_error "Usage: infra plan <stack>"
+        exit 1
+    fi
+
+    log_section "Planning Terraform changes for $stack"
+
+    local terraform_dir
+    terraform_dir=$(get_terraform_dir "$stack")
+
+    if [[ ! -d "$terraform_dir/.terraform" ]]; then
+        log_warning "Terraform not initialized. Running: infra init $stack"
+        cmd_init "$stack"
+    fi
+
+    cd "$terraform_dir"
+
+    log_info "Running terraform plan..."
+    terraform plan -out=tfplan
+}
+
+# Deploy infrastructure
+cmd_deploy() {
+    local stack="${1:-}"
+    local auto_approve="${2:-}"
+
+    if [[ -z "$stack" ]]; then
+        log_error "Usage: infra deploy <stack> [--auto-approve]"
+        exit 1
+    fi
+
+    log_section "Deploying $stack infrastructure"
+
+    local terraform_dir
+    terraform_dir=$(get_terraform_dir "$stack")
+
+    # Ensure Terraform is initialized
+    if [[ ! -d "$terraform_dir/.terraform" ]]; then
+        cmd_init "$stack"
+    fi
+
+    cd "$terraform_dir"
+
+    # Generate plan
+    log_info "Planning changes..."
+    terraform plan -out=tfplan
+
+    # Apply
+    if [[ "$auto_approve" == "--auto-approve" ]]; then
+        log_info "Auto-approving deployment..."
+        terraform apply tfplan
+    else
+        echo ""
+        read -p "Apply these changes? (yes/no): " confirm
+
+        if [[ "$confirm" == "yes" ]]; then
+            terraform apply tfplan
+        else
+            log_info "Deployment cancelled"
+            exit 0
+        fi
+    fi
+
+    log_success "Infrastructure deployed"
+
+    # Show outputs
+    echo ""
+    log_info "Terraform outputs:"
+    terraform output
+}
+
+# Update infrastructure (alias for deploy)
+cmd_update() {
+    cmd_deploy "$@"
+}
+
+# Destroy infrastructure
+cmd_destroy() {
+    local stack="${1:-}"
+    local auto_approve="${2:-}"
+
+    if [[ -z "$stack" ]]; then
+        log_error "Usage: infra destroy <stack> [--auto-approve]"
+        exit 1
+    fi
+
+    log_section "Destroying $stack infrastructure"
+
+    local terraform_dir
+    terraform_dir=$(get_terraform_dir "$stack")
+
+    if [[ ! -d "$terraform_dir" ]]; then
+        log_error "Stack not deployed: $stack"
+        exit 1
+    fi
+
+    cd "$terraform_dir"
+
+    if [[ "$auto_approve" == "--auto-approve" ]]; then
+        log_warning "Auto-approving destruction..."
+        terraform destroy -auto-approve
+    else
+        log_warning "This will destroy all resources for $stack"
+        echo ""
+        read -p "Are you sure? Type 'yes' to confirm: " confirm
+
+        if [[ "$confirm" == "yes" ]]; then
+            terraform destroy
+        else
+            log_info "Destruction cancelled"
+            exit 0
+        fi
+    fi
+
+    log_success "Infrastructure destroyed"
+}
+
+# List all stacks and their status
+cmd_list() {
+    log_section "Available Infrastructure Stacks"
+
+    echo ""
+    echo -e "${BOLD}Foundation Stacks:${NC}"
+    echo "  foundation-network    VPC, subnets, routing"
+    echo "  foundation-dns        Route 53 hosted zones"
+    echo "  foundation            Complete foundation (network + DNS)"
+
+    echo ""
+    echo -e "${BOLD}Shared Resource Stacks:${NC}"
+    echo "  shared-kms            KMS keys for SOPS encryption"
+    echo "  shared-s3             S3 buckets and ECR repositories"
+    echo "  shared                Complete shared resources (KMS + S3)"
+
+    echo ""
+    echo -e "${BOLD}Service Stacks:${NC}"
+    echo "  builder               x86_64 NixOS remote builder (with AMI)"
+    echo "  builder-arm           ARM64 NixOS remote builder (with AMI)"
+    echo "  matrix                Matrix homeserver (with AMI)"
+    echo "  partners              Cross-account IAM roles"
+
+    echo ""
+    echo -e "${BOLD}Deployment Status:${NC}"
+
+    for stack in "${!STACK_CONFIG[@]}"; do
+        local terraform_dir
+        terraform_dir=$(get_terraform_dir "$stack")
+        local status="Not deployed"
+        local color="$YELLOW"
+
+        if [[ -d "$terraform_dir/.terraform" ]]; then
+            if [[ -f "$terraform_dir/terraform.tfstate" ]]; then
+                status="Deployed"
+                color="$GREEN"
+            else
+                status="Initialized"
+                color="$BLUE"
+            fi
+        fi
+
+        printf "  %-20s %b%s%b\n" "$stack" "$color" "$status" "$NC"
+    done
+
+    echo ""
+    log_info "Use 'infra help' to see available commands"
+}
+
+# List all AMIs in AWS
+cmd_list_amis() {
+    log_section "Available AMIs in AWS"
+
+    check_prerequisites
+
+    log_info "Querying AMIs in region: $AWS_REGION"
+    echo ""
+
+    # Query all nixos AMIs owned by self
+    local amis
+    amis=$(aws ec2 describe-images \
+        --region "$AWS_REGION" \
+        --owners self \
+        --filters "Name=name,Values=nixos-*" \
+        --query 'Images | sort_by(@, &CreationDate) | reverse(@) | [].[Name, ImageId, CreationDate, State]' \
+        --output json)
+
+    if [[ $(echo "$amis" | jq '. | length') -eq 0 ]]; then
+        log_warning "No AMIs found"
+        return
+    fi
+
+    # Group by prefix for better readability
+    echo -e "${BOLD}Builder AMIs (x86_64):${NC}"
+    echo "$amis" | jq -r '.[] | select(.[0] | startswith("nixos-builder-")) | "  \(.[1])  \(.[0])  (\(.[2] | split("T")[0]))"' | head -10
+
+    echo ""
+    echo -e "${BOLD}Builder AMIs (ARM64):${NC}"
+    echo "$amis" | jq -r '.[] | select(.[0] | startswith("nixos-builder-arm-")) | "  \(.[1])  \(.[0])  (\(.[2] | split("T")[0]))"' | head -10
+
+    echo ""
+    echo -e "${BOLD}Matrix AMIs:${NC}"
+    echo "$amis" | jq -r '.[] | select(.[0] | startswith("nixos-matrix-")) | "  \(.[1])  \(.[0])  (\(.[2] | split("T")[0]))"' | head -10
+
+    echo ""
+    local total
+    total=$(echo "$amis" | jq '. | length')
+    log_info "Total AMIs: $total"
+    log_info "Showing up to 10 most recent per category"
+}
+
+# Clean builder disk space
+cmd_clean() {
+    local stack="${1:-}"
+
+    if [[ -z "$stack" ]]; then
+        log_error "Usage: infra clean <stack>"
+        log_info "Available: builder, builder-arm, matrix"
+        exit 1
+    fi
+
+    # Determine SSH host based on stack
+    local ssh_host
+    case "$stack" in
+        builder) ssh_host="ec2-builder" ;;
+        builder-arm) ssh_host="ec2-builder-arm" ;;
+        matrix) ssh_host="ec2-matrix" ;;
+        *)
+            log_error "Cleaning only supported for: builder, builder-arm, matrix"
+            exit 1
+            ;;
+    esac
+
+    log_section "Cleaning disk space on $stack"
+
+    # Check disk usage before
+    log_info "Disk usage before cleanup:"
+    ssh "$ssh_host" "df -h /nix/store" || {
+        log_error "Cannot connect to $ssh_host"
+        log_info "Make sure the builder is deployed and accessible"
+        exit 1
+    }
+
+    # Run garbage collection
+    log_info "Running nix-collect-garbage..."
+    ssh "$ssh_host" "sudo /nix/var/nix/profiles/default/bin/nix-collect-garbage -d"
+
+    # Delete old boot generations
+    log_info "Deleting old system generations..."
+    ssh "$ssh_host" "sudo /nix/var/nix/profiles/default/bin/nix-env --delete-generations old --profile /nix/var/nix/profiles/system"
+
+    # Optimize store (deduplicate)
+    log_info "Optimizing Nix store..."
+    ssh "$ssh_host" "sudo /nix/var/nix/profiles/default/bin/nix-store --optimize"
+
+    # Check disk usage after
+    log_info "Disk usage after cleanup:"
+    ssh "$ssh_host" "df -h /nix/store"
+
+    log_success "Cleanup completed for $stack"
+}
+
+# Show help
+cmd_help() {
+    cat <<EOF
+Infrastructure Management CLI
+
+USAGE:
+    infra <command> [options]
+
+COMMANDS:
+    AMI Management:
+        build <stack>              Build NixOS AMI image
+        upload <stack>             Upload AMI to S3
+        import <stack>             Import AMI from S3 to EC2
+        ami <stack>                Complete AMI workflow (build + upload + import)
+
+    Terraform Management:
+        terraform <stack>          Generate Terraform configuration
+        init <stack> [opts]        Initialize Terraform backend
+        plan <stack>               Plan Terraform changes
+        deploy <stack>             Deploy infrastructure
+        update <stack>             Update infrastructure (alias for deploy)
+        destroy <stack>            Destroy infrastructure
+
+    Maintenance:
+        clean <stack>              Clean disk space on remote builder
+
+    Information:
+        list                       List all available stacks and their status
+        list-amis                  List all AMIs available in AWS
+        help                       Show this help message
+
+STACKS:
+    Foundation:
+        foundation-network         VPC, subnets, routing
+        foundation-dns             Route 53 hosted zones
+        foundation                 Complete foundation
+
+    Shared Resources:
+        shared-kms                 KMS keys for SOPS
+        shared-s3                  S3 buckets and ECR
+        shared                     Complete shared resources
+
+    Services:
+        builder                    x86_64 NixOS builder (with AMI)
+        builder-arm                ARM64 NixOS builder (with AMI)
+        matrix                     Matrix homeserver (with AMI)
+        partners                   Cross-account IAM roles
+
+EXAMPLES:
+    # Deploy foundation infrastructure
+    infra deploy foundation-network
+    infra deploy shared-kms
+
+    # Complete builder deployment workflow
+    infra ami builder              # Build, upload, import AMI
+    infra deploy builder           # Deploy infrastructure
+
+    # Update existing infrastructure
+    infra terraform builder        # Regenerate Terraform config
+    infra plan builder             # Review changes
+    infra deploy builder           # Apply changes
+
+    # Destroy infrastructure
+    infra destroy builder
+
+ENVIRONMENT VARIABLES:
+    INFRA_S3_BUCKET    S3 bucket for AMI storage (default: wikigen-artifacts)
+    AWS_REGION         AWS region (default: us-west-2)
+
+NOTES:
+    - Terraform files are stored in: terraform/terraform-<stack>/
+    - AMI building requires Linux (use local builder or EC2)
+    - Some stacks depend on others (e.g., services depend on foundation)
+
+EOF
+}
+
+# Main command dispatcher
+main() {
+    local command="${1:-help}"
+    shift || true
+
+    case "$command" in
+        build|upload|import|ami)
+            check_prerequisites
+            "cmd_${command}" "$@"
+            ;;
+        terraform|init|plan|deploy|update|destroy)
+            check_prerequisites
+            "cmd_${command}" "$@"
+            ;;
+        clean)
+            "cmd_${command}" "$@"
+            ;;
+        list)
+            "cmd_${command}" "$@"
+            ;;
+        list-amis)
+            cmd_list_amis "$@"
+            ;;
+        help|--help|-h|"")
+            cmd_help
+            ;;
+        *)
+            log_error "Unknown command: $command"
+            echo ""
+            cmd_help
+            exit 1
+            ;;
+    esac
+}
+
+main "$@"
